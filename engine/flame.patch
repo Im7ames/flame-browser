@@ -1,0 +1,101 @@
+diff --git a/ports/servoshell/desktop/gui.rs b/ports/servoshell/desktop/gui.rs
+index 84f78c9..de7f072 100644
+--- a/ports/servoshell/desktop/gui.rs
++++ b/ports/servoshell/desktop/gui.rs
+@@ -485,6 +485,31 @@ impl Gui {
+                                 ui.available_size(),
+                                 egui::Layout::right_to_left(egui::Align::Center),
+                                 |ui| {
++                                    ui.menu_button("Bookmarks", |ui| {
++                                        let Some(folder) = dirs::data_local_dir().map(|p| p.join("Flame")) else { return };
++                                        let path = folder.join("bookmarks.json");
++                                        let mut links: Vec<String> = std::fs::read(&path).ok()
++                                            .and_then(|data| serde_json::from_slice(&data).ok()).unwrap_or_default();
++                                        if let Some(url) = window.active_webview().and_then(|v| v.url())
++                                            && matches!(url.scheme(), "http" | "https") {
++                                            let url = url.to_string();
++                                            let saved = links.contains(&url);
++                                            if ui.button(if saved { "Remove bookmark" } else { "Bookmark this page" }).clicked() {
++                                                if saved { links.retain(|value| value != &url); }
++                                                else { links.push(url); }
++                                                if let Err(err) = std::fs::create_dir_all(&folder).and_then(|()|
++                                                    std::fs::write(&path, serde_json::to_vec(&links)?)) {
++                                                    warn!("Could not save bookmarks: {err}");
++                                                }
++                                            }
++                                        }
++                                        for url in links {
++                                            if ui.button(&url).clicked() {
++                                                window.queue_user_interface_command(UserInterfaceCommand::Go(url));
++                                                ui.close();
++                                            }
++                                        }
++                                    });
+                                     let mut experimental_preferences_enabled =
+                                         state.experimental_preferences_enabled();
+                                     let prefs_toggle = ui
+diff --git a/ports/servoshell/desktop/headed_window.rs b/ports/servoshell/desktop/headed_window.rs
+index 7572dfb..ff7b6cb 100644
+--- a/ports/servoshell/desktop/headed_window.rs
++++ b/ports/servoshell/desktop/headed_window.rs
+@@ -57,7 +57,7 @@ use crate::window::{
+     ServoShellWindowId, TopLevelWebViewCreationRequest,
+ };
+ 
+-pub(crate) const INITIAL_WINDOW_TITLE: &str = "Servo";
++pub(crate) const INITIAL_WINDOW_TITLE: &str = "Flame";
+ 
+ pub struct HeadedWindow {
+     /// The [`EventLoopProxy`] for this [`HeadedWindow`].
+@@ -130,7 +130,7 @@ impl HeadedWindow {
+ 
+         // Set a name so it can be pinned to taskbars in Linux.
+         #[cfg(target_os = "linux")]
+-        let window_attr = window_attr.with_name("org.servo.Servo", "Servo");
++        let window_attr = window_attr.with_name("org.flame.browser", "Flame");
+ 
+         #[allow(deprecated)]
+         let winit_window = event_loop
+diff --git a/support/android/apk/servoapp/build.gradle.kts b/support/android/apk/servoapp/build.gradle.kts
+index 92faefa..d211f9b 100644
+--- a/support/android/apk/servoapp/build.gradle.kts
++++ b/support/android/apk/servoapp/build.gradle.kts
+@@ -13,7 +13,7 @@ android {
+     namespace = "org.servo.servoshell"
+ 
+     defaultConfig {
+-        applicationId = "org.servo.servoshell"
++        applicationId = "org.flame.browser"
+         minSdk = libs.versions.android.sdk.min.get().toInt()
+         targetSdk = 34
+         versionCode = generatedVersionCode
+diff --git a/support/android/apk/servoapp/src/main/AndroidManifest.xml b/support/android/apk/servoapp/src/main/AndroidManifest.xml
+index 0d75b96..078893e 100644
+--- a/support/android/apk/servoapp/src/main/AndroidManifest.xml
++++ b/support/android/apk/servoapp/src/main/AndroidManifest.xml
+@@ -28,14 +28,11 @@
+               <category android:name="android.intent.category.BROWSABLE" />
+               <data android:scheme="http" />
+               <data android:scheme="https" />
+-              <data android:scheme="data" />
+-              <data android:scheme="javascript" />
+             </intent-filter>
+             <intent-filter>
+               <action android:name="android.intent.action.VIEW" />
+               <category android:name="android.intent.category.DEFAULT" />
+               <category android:name="android.intent.category.BROWSABLE" />
+-              <data android:scheme="file" />
+               <data android:scheme="http" />
+               <data android:scheme="https" />
+               <data android:mimeType="text/html"/>
+diff --git a/support/android/apk/servoapp/src/main/res/values/strings.xml b/support/android/apk/servoapp/src/main/res/values/strings.xml
+index b1a843d..d624da3 100644
+--- a/support/android/apk/servoapp/src/main/res/values/strings.xml
++++ b/support/android/apk/servoapp/src/main/res/values/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-  <string name="app_name">Servo</string>
++  <string name="app_name">Flame</string>
+   <string name="back">Back</string>
+   <string name="history_back">Back</string>
+   <string name="history_forward">Forward</string>

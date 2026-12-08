@@ -1,0 +1,67 @@
+name: Build Flame with Servo
+on:
+  push:
+    paths:
+      - 'engine/**'
+      - '.github/workflows/servo.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, target: linux, package: target/release/servo-tech-demo.tar.gz }
+          - { os: windows-2022, target: windows, package: target/release/msi/ServoShell.zip }
+          - { os: macos-15, target: macos, package: target/release/servo-tech-demo.dmg }
+          - { os: ubuntu-24.04, target: android, package: target/aarch64-linux-android/release/servoapp.apk }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: servo/servo
+          ref: 4e136d8ef31b7c4748fbfac606ca463f3efd7537
+          path: engine/source
+      - working-directory: engine/source
+        run: git apply ../flame.patch
+      - if: runner.os != 'macOS'
+        uses: KyleMayes/install-llvm-action@v2
+        with:
+          version: '20.1'
+      - if: matrix.target == 'android'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - if: matrix.target == 'android'
+        id: ndk
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r29
+      - if: runner.os != 'Windows'
+        working-directory: engine/source
+        run: ./mach bootstrap --yes --skip-lints --skip-nextest
+      - if: runner.os == 'Windows'
+        working-directory: engine/source
+        run: |
+          .\mach fetch
+          .\mach bootstrap-gstreamer
+      - if: matrix.target != 'android'
+        working-directory: engine/source
+        shell: bash
+        run: |
+          ./mach build --release --locked
+          ./mach package --release
+      - if: matrix.target == 'android'
+        working-directory: engine/source
+        env:
+          ANDROID_NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
+        run: ./mach build --release --locked --target aarch64-linux-android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Flame-Servo-${{ matrix.target }}
+          path: engine/source/${{ matrix.package }}
+          if-no-files-found: error

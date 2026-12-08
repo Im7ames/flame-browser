@@ -4,3 +4,4 @@ android/local.properties
 /package/
 *.jks
 *.keystore
+.servo-src/
