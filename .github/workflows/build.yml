@@ -1,83 +1,97 @@
-name: Build Flame
+name: Build Flame with Servo
 on:
   push:
   pull_request:
-  workflow_dispatch:
   workflow_call:
     inputs:
       release_version:
         type: string
         default: ''
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  desktop:
+  browser:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, macos-15, ubuntu-24.04]
+        include:
+          - { os: ubuntu-24.04, target: linux, package: target/release/servo-tech-demo.tar.gz }
+          - { os: windows-2022, target: windows, package: target/release/msi/ServoShell.zip }
+          - { os: macos-15, target: macos, package: target/release/servo-tech-demo.dmg }
+          - { os: ubuntu-24.04, target: android, package: target/aarch64-linux-android/release/servoapp.apk }
     runs-on: ${{ matrix.os }}
     steps:
+      - run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
-      - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y qt6-webengine-dev xvfb
-      - if: runner.os != 'Linux'
-        uses: jurplel/install-qt-action@v4
-        with:
-          version: '6.8.3'
-          modules: 'qtwebengine qtwebchannel qtpositioning'
-          cache: true
-      - if: runner.os == 'macOS'
-        run: sudo xcode-select --switch /Applications/Xcode_16.4.app
-      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-      - run: cmake --build build --config Release --parallel
-      - if: runner.os == 'Linux'
-        run: xvfb-run -a ./build/Flame --smoke-test
-      - run: cmake --install build --config Release --prefix "${{ github.workspace }}/package"
-      - shell: bash
-        run: cmake -E chdir package cmake -E tar cf "../Flame-${{ matrix.os }}.zip" --format=zip .
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Flame-${{ matrix.os }}
-          path: Flame-*.zip
-          if-no-files-found: error
-  android:
-    runs-on: ubuntu-latest
-    steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+        with:
+          repository: servo/servo
+          ref: 4e136d8ef31b7c4748fbfac606ca463f3efd7537
+          path: engine/source
+      - working-directory: engine/source
+        run: git apply ../flame.patch
+      - uses: astral-sh/setup-uv@v6
+      - if: runner.os != 'macOS' && matrix.target != 'android'
+        uses: KyleMayes/install-llvm-action@v2
+        with:
+          version: '20.1'
+      - if: matrix.target == 'android'
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
-      - name: Build debug APK
-        if: inputs.release_version == ''
-        working-directory: android
+      - if: runner.os != 'Windows' && matrix.target != 'android'
+        working-directory: engine/source
+        run: ./mach bootstrap --yes --skip-lints --skip-nextest
+      - if: runner.os == 'Windows'
+        working-directory: engine/source
         run: |
-          gradle :app:assembleDebug
-          cp app/build/outputs/apk/debug/app-debug.apk ../Flame-android-debug.apk
-      - name: Build signed release APK
-        if: inputs.release_version != ''
-        working-directory: android
+          dotnet tool install --global wix --version 7.0.0
+          $env:LIBCLANG_PATH = Join-Path $env:LLVM_PATH 'bin'
+          "LIBCLANG_PATH=$env:LIBCLANG_PATH" >> $env:GITHUB_ENV
+          .\mach fetch
+          .\mach bootstrap-gstreamer
+      - if: matrix.target != 'android'
+        working-directory: engine/source
+        run: |
+          ./mach build --release --locked
+          ./mach package --release
+      - if: matrix.target == 'android'
+        working-directory: engine/source/support/android/apk
         env:
-          FLAME_VERSION: ${{ inputs.release_version }}
-          KEYSTORE_BASE64: ${{ secrets.FLAME_ANDROID_KEYSTORE_BASE64 }}
-          FLAME_STORE_PASSWORD: ${{ secrets.FLAME_ANDROID_STORE_PASSWORD }}
-          FLAME_KEY_ALIAS: ${{ secrets.FLAME_ANDROID_KEY_ALIAS }}
-          FLAME_KEY_PASSWORD: ${{ secrets.FLAME_ANDROID_KEY_PASSWORD }}
+          RELEASE_VERSION: ${{ inputs.release_version }}
+          KEYSTORE: ${{ secrets.FLAME_ANDROID_KEYSTORE_BASE64 }}
+          APK_SIGNING_KEY_STORE_PASS: ${{ secrets.FLAME_ANDROID_STORE_PASSWORD }}
+          APK_SIGNING_KEY_ALIAS: ${{ secrets.FLAME_ANDROID_KEY_ALIAS }}
+          APK_SIGNING_KEY_PASS: ${{ secrets.FLAME_ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          test -n "$KEYSTORE_BASE64" || { echo 'Configure Flame Android signing secrets first'; exit 1; }
-          export FLAME_KEYSTORE="$RUNNER_TEMP/flame-release.jks"
-          umask 077
-          trap 'rm -f "$FLAME_KEYSTORE"' EXIT
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$FLAME_KEYSTORE"
-          gradle :app:assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk ../Flame-android.apk
+          curl -fL --retry 3 https://github.com/servo/servo/releases/download/v0.8.0/servo-aarch64-android.aar -o servoapp/servo.aar
+          echo '7d13e39fdba6a580d67c8e593ac71d147334c224420c984f1523657889008af3  servoapp/servo.aar' | sha256sum -c -
+          sed -i '/include(":servoview")/d' settings.gradle.kts
+          sed -i 's/implementation(project(":servoview"))/implementation(files("servo.aar"))/g' servoapp/build.gradle.kts
+          variant=Debug
+          if [[ -n "$RELEASE_VERSION" ]]; then
+            test -n "$KEYSTORE"
+            umask 077
+            export APK_SIGNING_KEY_STORE_PATH="$RUNNER_TEMP/flame.jks"
+            trap 'rm -f "$APK_SIGNING_KEY_STORE_PATH"' EXIT
+            printf '%s' "$KEYSTORE" | base64 -d > "$APK_SIGNING_KEY_STORE_PATH"
+            variant=Release
+            sed -i "s/versionName = \"0.8.0\"/versionName = \"${RELEASE_VERSION#v}\"/" servoapp/build.gradle.kts
+          fi
+          ./gradlew ":servoapp:assembleArm64$variant"
+          cp "$(find servoapp/build/outputs/apk -name '*.apk' -print -quit)" "$GITHUB_WORKSPACE/Flame-android.apk"
+      - if: matrix.target != 'android'
+        shell: bash
+        run: |
+          source='engine/source/${{ matrix.package }}'
+          extension="${source#*servo-tech-demo.}"
+          if [[ '${{ matrix.target }}' == windows ]]; then extension=zip; fi
+          cp "$source" "Flame-${{ matrix.target }}.$extension"
       - uses: actions/upload-artifact@v4
         with:
-          name: Flame-android
-          path: Flame-*.apk
+          name: Flame-${{ matrix.target }}
+          path: Flame-*.*
           if-no-files-found: error

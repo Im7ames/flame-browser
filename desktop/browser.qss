@@ -1,8 +1,0 @@
-QWidget { background: #e8edf5; color: #202936; }
-      QTabBar::tab { padding: 8px 10px; max-width: 170px; border-radius: 8px; }
-      QTabBar::tab:selected { background: white; }
-      QPushButton { border: none; border-radius: 14px; min-width: 32px; min-height: 32px; font-size: 18px; }
-      QPushButton:hover { background: #cfdae8; }
-      QPushButton:focus, QLineEdit:focus { border: 2px solid #557bb2; }
-      QLineEdit { background: white; border: 2px solid transparent; border-radius: 17px; padding: 5px 12px; }
-      QLabel { background: #fafbfd; color: #37465c; font-size: 32px; }

@@ -51,9 +51,11 @@ jobs:
           merge-multiple: true
       - working-directory: assets
         run: |
-          for package in Flame-*.zip; do unzip -t "$package"; done
+          unzip -t Flame-windows.zip
+          tar -tzf Flame-linux.tar.gz > /dev/null
+          test -s Flame-macos.dmg
           unzip -t Flame-android.apk
-          sha256sum Flame-*.zip Flame-android.apk > SHA256SUMS
+          sha256sum Flame-* > SHA256SUMS
       - if: github.event_name == 'release' || !inputs.dry_run
         env:
           GH_TOKEN: ${{ github.token }}
@@ -72,8 +74,8 @@ jobs:
           notes = (release["body"] or "").split(marker, 1)[0].rstrip()
           rows = [notes, "", marker, "## Downloads", "", "| Platform | Download |", "| --- | --- |"]
           for label, name in [
-              ("Windows", "Flame-windows-2022.zip"), ("macOS", "Flame-macos-15.zip"),
-              ("Ubuntu 24.04", "Flame-ubuntu-24.04.zip"), ("Android", "Flame-android.apk"),
+              ("Windows", "Flame-windows.zip"), ("macOS", "Flame-macos.dmg"),
+              ("Ubuntu 24.04", "Flame-linux.tar.gz"), ("Android", "Flame-android.apk"),
               ("Checksums", "SHA256SUMS"),
           ]:
               rows.append(f"| {label} | [{name}]({urls[name]}) |")
