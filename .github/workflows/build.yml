@@ -1,4 +1,4 @@
-name: Build Flame with Servo
+name: Build Flame
 on:
   push:
   pull_request:
