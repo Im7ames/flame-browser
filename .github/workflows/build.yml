@@ -7,7 +7,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, macos-latest, ubuntu-24.04]
+        os: [windows-2022, macos-15, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -19,11 +19,13 @@ jobs:
           version: '6.8.3'
           modules: 'qtwebengine qtwebchannel qtpositioning'
           cache: true
+      - if: runner.os == 'macOS'
+        run: sudo xcode-select --switch /Applications/Xcode_16.4.app
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --config Release --parallel
       - if: runner.os == 'Linux'
         run: xvfb-run -a ./build/Flame --smoke-test
-      - run: cmake --install build --config Release --prefix package
+      - run: cmake --install build --config Release --prefix "${{ github.workspace }}/package"
       - shell: bash
         run: cmake -E chdir package cmake -E tar cf "../Flame-${{ matrix.os }}.zip" --format=zip .
       - uses: actions/upload-artifact@v4
