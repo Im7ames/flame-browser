@@ -35,6 +35,9 @@ jobs:
   build:
     needs: version
     uses: ./.github/workflows/build.yml
+    with:
+      release_version: ${{ github.event.release.tag_name || inputs.release_tag }}
+    secrets: inherit
   publish:
     needs: build
     runs-on: ubuntu-latest
@@ -49,7 +52,8 @@ jobs:
       - working-directory: assets
         run: |
           for package in Flame-*.zip; do unzip -t "$package"; done
-          sha256sum Flame-*.zip > SHA256SUMS
+          unzip -t Flame-android.apk
+          sha256sum Flame-*.zip Flame-android.apk > SHA256SUMS
       - if: github.event_name == 'release' || !inputs.dry_run
         env:
           GH_TOKEN: ${{ github.token }}

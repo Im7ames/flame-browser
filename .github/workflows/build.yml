@@ -1,5 +1,13 @@
 name: Build Flame
-on: [push, pull_request, workflow_dispatch, workflow_call]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      release_version:
+        type: string
+        default: ''
 permissions:
   contents: read
 jobs:
@@ -32,4 +40,44 @@ jobs:
         with:
           name: Flame-${{ matrix.os }}
           path: Flame-*.zip
+          if-no-files-found: error
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build debug APK
+        if: inputs.release_version == ''
+        working-directory: android
+        run: |
+          gradle :app:assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk ../Flame-android-debug.apk
+      - name: Build signed release APK
+        if: inputs.release_version != ''
+        working-directory: android
+        env:
+          FLAME_VERSION: ${{ inputs.release_version }}
+          KEYSTORE_BASE64: ${{ secrets.FLAME_ANDROID_KEYSTORE_BASE64 }}
+          FLAME_STORE_PASSWORD: ${{ secrets.FLAME_ANDROID_STORE_PASSWORD }}
+          FLAME_KEY_ALIAS: ${{ secrets.FLAME_ANDROID_KEY_ALIAS }}
+          FLAME_KEY_PASSWORD: ${{ secrets.FLAME_ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$KEYSTORE_BASE64" || { echo 'Configure Flame Android signing secrets first'; exit 1; }
+          export FLAME_KEYSTORE="$RUNNER_TEMP/flame-release.jks"
+          umask 077
+          trap 'rm -f "$FLAME_KEYSTORE"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$FLAME_KEYSTORE"
+          gradle :app:assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk ../Flame-android.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Flame-android
+          path: Flame-*.apk
           if-no-files-found: error
