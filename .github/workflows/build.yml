@@ -1,0 +1,33 @@
+name: Build Flame
+on: [push, pull_request, workflow_dispatch, workflow_call]
+permissions:
+  contents: read
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, macos-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y qt6-webengine-dev xvfb
+      - if: runner.os != 'Linux'
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          modules: 'qtwebengine qtwebchannel qtpositioning'
+          cache: true
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build --config Release --parallel
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a ./build/Flame --smoke-test
+      - run: cmake --install build --config Release --prefix package
+      - shell: bash
+        run: cmake -E chdir package cmake -E tar cf "../Flame-${{ matrix.os }}.zip" --format=zip .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Flame-${{ matrix.os }}
+          path: Flame-*.zip
+          if-no-files-found: error
