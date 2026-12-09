@@ -1,39 +1,51 @@
 diff --git a/ports/servoshell/desktop/gui.rs b/ports/servoshell/desktop/gui.rs
-index 84f78c9..de7f072 100644
+index 84f78c9..77ed702 100644
 --- a/ports/servoshell/desktop/gui.rs
 +++ b/ports/servoshell/desktop/gui.rs
-@@ -485,6 +485,31 @@ impl Gui {
-                                 ui.available_size(),
-                                 egui::Layout::right_to_left(egui::Align::Center),
-                                 |ui| {
-+                                    ui.menu_button("Bookmarks", |ui| {
-+                                        let Some(folder) = dirs::data_local_dir().map(|p| p.join("Flame")) else { return };
-+                                        let path = folder.join("bookmarks.json");
-+                                        let mut links: Vec<String> = std::fs::read(&path).ok()
-+                                            .and_then(|data| serde_json::from_slice(&data).ok()).unwrap_or_default();
-+                                        if let Some(url) = window.active_webview().and_then(|v| v.url())
-+                                            && matches!(url.scheme(), "http" | "https") {
-+                                            let url = url.to_string();
-+                                            let saved = links.contains(&url);
-+                                            if ui.button(if saved { "Remove bookmark" } else { "Bookmark this page" }).clicked() {
-+                                                if saved { links.retain(|value| value != &url); }
-+                                                else { links.push(url); }
-+                                                if let Err(err) = std::fs::create_dir_all(&folder).and_then(|()|
-+                                                    std::fs::write(&path, serde_json::to_vec(&links)?)) {
-+                                                    warn!("Could not save bookmarks: {err}");
-+                                                }
-+                                            }
-+                                        }
-+                                        for url in links {
-+                                            if ui.button(&url).clicked() {
-+                                                window.queue_user_interface_command(UserInterfaceCommand::Go(url));
-+                                                ui.close();
-+                                            }
-+                                        }
-+                                    });
-                                     let mut experimental_preferences_enabled =
-                                         state.experimental_preferences_enabled();
-                                     let prefs_toggle = ui
+@@ -308,6 +308,34 @@ impl Gui {
+             .min_size(Vec2 { x: 20.0, y: 20.0 })
+     }
+ 
++    fn bookmarks_menu(ui: &mut egui::Ui, window: &ServoShellWindow) {
++        ui.menu_button("Bookmarks", |ui| {
++            let Some(folder) = dirs::data_local_dir().map(|p| p.join("Flame")) else { return };
++            let path = folder.join("bookmarks.json");
++            let mut links: Vec<String> = std::fs::read(&path).ok()
++                .and_then(|data| serde_json::from_slice(&data).ok()).unwrap_or_default();
++            if let Some(url) = window.active_webview().and_then(|v| v.url())
++                && matches!(url.scheme(), "http" | "https") {
++                let url = url.to_string();
++                let saved = links.contains(&url);
++                if ui.button(if saved { "Remove bookmark" } else { "Bookmark this page" }).clicked() {
++                    if saved { links.retain(|value| value != &url); }
++                    else { links.push(url); }
++                    if let Err(err) = std::fs::create_dir_all(&folder).and_then(|()|
++                        std::fs::write(&path, serde_json::to_vec(&links)?)) {
++                        warn!("Could not save bookmarks: {err}");
++                    }
++                }
++            }
++            for url in links {
++                if ui.button(&url).clicked() {
++                    window.queue_user_interface_command(UserInterfaceCommand::Go(url));
++                    ui.close();
++                }
++            }
++        });
++    }
++
+     /// Draws a browser tab, checking for clicks and queues appropriate [`UserInterfaceCommand`]s.
+     /// Using a custom widget here would've been nice, but it doesn't seem as though egui
+     /// supports that, so we arrange multiple Widgets in a way that they look connected.
+@@ -585,6 +613,8 @@ impl Gui {
+                                         );
+                                     }
+ 
++                                    Self::bookmarks_menu(ui, window);
++
+                                     let new_window_button = ui.add(Gui::toolbar_button("⊞"));
+                                     new_window_button.widget_info(|| {
+                                         let mut info = WidgetInfo::new(WidgetType::Button);
 diff --git a/ports/servoshell/desktop/headed_window.rs b/ports/servoshell/desktop/headed_window.rs
 index 7572dfb..ff7b6cb 100644
 --- a/ports/servoshell/desktop/headed_window.rs
