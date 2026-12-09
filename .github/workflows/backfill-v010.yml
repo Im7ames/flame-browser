@@ -1,0 +1,59 @@
+name: Add direct installers to v0.1.0
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: release-v0.1.0
+  cancel-in-progress: false
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+jobs:
+  package:
+    strategy:
+      matrix:
+        include:
+          - { os: windows-2022, archive: Flame-windows.zip, installer: Flame-windows.exe }
+          - { os: ubuntu-24.04, archive: Flame-linux.tar.gz, installer: Flame-ubuntu.deb }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - shell: bash
+        run: |
+          set -euo pipefail
+          gh release download v0.1.0 --pattern '${{ matrix.archive }}' --pattern SHA256SUMS
+          grep -F '  ${{ matrix.archive }}' SHA256SUMS | sha256sum -c -
+      - if: runner.os == 'Windows'
+        run: |
+          choco install innosetup -y --no-progress
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./packaging/windows.ps1 Flame-windows.zip v0.1.0
+      - if: runner.os == 'Linux'
+        run: bash packaging/ubuntu.sh Flame-linux.tar.gz v0.1.0 Flame-ubuntu.deb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.installer }}
+          path: ${{ matrix.installer }}
+          if-no-files-found: error
+  publish:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Flame-*
+          merge-multiple: true
+          path: assets
+      - run: |
+          set -euo pipefail
+          gh release download v0.1.0 --pattern SHA256SUMS
+          sed -i '/  Flame-windows\.exe$/d; /  Flame-ubuntu\.deb$/d' SHA256SUMS
+          (cd assets && sha256sum Flame-windows.exe Flame-ubuntu.deb) >> SHA256SUMS
+          gh release upload v0.1.0 assets/Flame-windows.exe assets/Flame-ubuntu.deb SHA256SUMS --clobber
+          gh release view v0.1.0 --json body,assets > release.json
+          python3 packaging/notes.py release.json notes.md
+          gh release edit v0.1.0 --notes-file notes.md
