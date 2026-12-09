@@ -1,7 +1,13 @@
 name: Build Flame
 on:
   push:
+    paths-ignore:
+      - 'brand/**'
+      - 'website/**'
   pull_request:
+    paths-ignore:
+      - 'brand/**'
+      - 'website/**'
   workflow_call:
     inputs:
       release_version:
