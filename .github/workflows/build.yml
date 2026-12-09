@@ -4,10 +4,12 @@ on:
     paths-ignore:
       - 'brand/**'
       - 'website/**'
+      - 'README.md'
   pull_request:
     paths-ignore:
       - 'brand/**'
       - 'website/**'
+      - 'README.md'
   workflow_call:
     inputs:
       release_version:
