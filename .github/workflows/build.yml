@@ -31,6 +31,13 @@ jobs:
           path: engine/source
       - working-directory: engine/source
         run: git apply ../flame.patch
+      - name: Install the Flame start page
+        shell: bash
+        run: |
+          cp engine/start.html engine/source/resources/resource_protocol/newtab.html
+          android_assets=engine/source/support/android/apk/servoapp/src/main/assets
+          mkdir -p "$android_assets"
+          cp engine/start.html "$android_assets/flame-start.html"
       - uses: astral-sh/setup-uv@v6
       - if: runner.os != 'macOS' && matrix.target != 'android'
         uses: KyleMayes/install-llvm-action@v2

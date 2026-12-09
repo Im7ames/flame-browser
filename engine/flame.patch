@@ -1,11 +1,15 @@
 diff --git a/ports/servoshell/desktop/gui.rs b/ports/servoshell/desktop/gui.rs
-index 84f78c9..77ed702 100644
+index 84f78c9..d86e90d 100644
 --- a/ports/servoshell/desktop/gui.rs
 +++ b/ports/servoshell/desktop/gui.rs
-@@ -308,6 +308,34 @@ impl Gui {
-             .min_size(Vec2 { x: 20.0, y: 20.0 })
-     }
- 
+@@ -305,7 +305,35 @@ impl Gui {
+     fn toolbar_button(text: &str) -> egui::Button<'_> {
+         egui::Button::new(text)
+             .frame(false)
+-            .min_size(Vec2 { x: 20.0, y: 20.0 })
++            .min_size(Vec2 { x: 28.0, y: 28.0 })
++    }
++
 +    fn bookmarks_menu(ui: &mut egui::Ui, window: &ServoShellWindow) {
 +        ui.menu_button("Bookmarks", |ui| {
 +            let Some(folder) = dirs::data_local_dir().map(|p| p.join("Flame")) else { return };
@@ -32,20 +36,199 @@ index 84f78c9..77ed702 100644
 +                }
 +            }
 +        });
-+    }
-+
-     /// Draws a browser tab, checking for clicks and queues appropriate [`UserInterfaceCommand`]s.
-     /// Using a custom widget here would've been nice, but it doesn't seem as though egui
-     /// supports that, so we arrange multiple Widgets in a way that they look connected.
-@@ -585,6 +613,8 @@ impl Gui {
-                                         );
-                                     }
+     }
  
+     /// Draws a browser tab, checking for clicks and queues appropriate [`UserInterfaceCommand`]s.
+@@ -323,12 +351,16 @@ impl Gui {
+             _ => "New Tab".into(),
+         };
+ 
+-        let inactive_bg_color = ui.visuals().window_fill;
+-        let active_bg_color = ui.visuals().widgets.active.weak_bg_fill;
++        let inactive_bg_color = egui::Color32::TRANSPARENT;
++        let active_bg_color = if ui.visuals().dark_mode {
++            egui::Color32::from_rgb(90, 59, 45)
++        } else {
++            egui::Color32::from_rgb(255, 247, 239)
++        };
+         let active = window.active_webview().map(|webview| webview.id()) == Some(webview.id());
+ 
+         // Setup a tab frame that will contain the favicon, title and close button
+-        let mut tab_frame = egui::Frame::NONE.corner_radius(4).begin(ui);
++        let mut tab_frame = egui::Frame::NONE.corner_radius(9).begin(ui);
+         {
+             tab_frame.content_ui.add_space(5.0);
+ 
+@@ -368,7 +400,7 @@ impl Gui {
+ 
+             let close_button = tab_frame
+                 .content_ui
+-                .add(egui::Button::new("X").fill(egui::Color32::TRANSPARENT));
++                .add(egui::Button::new("×").fill(egui::Color32::TRANSPARENT));
+             close_button.widget_info(|| {
+                 let mut info = WidgetInfo::new(WidgetType::Button);
+                 info.label = Some("Close".into());
+@@ -420,10 +452,65 @@ impl Gui {
+             // when not displaying the URL bar: https://github.com/servo/servo/issues/32443
+             // Show toolbar unless fullscreen is from document (web API)
+             if !headed_window.is_fullscreen_from_document() {
++                let dark = ctx.style().visuals.dark_mode;
++                let strip_fill = if dark {
++                    egui::Color32::from_rgb(38, 28, 23)
++                } else {
++                    egui::Color32::from_rgb(240, 226, 214)
++                };
++                let strip = egui::Frame::NONE.fill(strip_fill).inner_margin(6.0);
++                Panel::top("tabs").frame(strip).show_inside(ctx, |ui| {
++                    // Add scroll for overflowing tabs
++                    egui::ScrollArea::horizontal()
++                        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
++                        .show(ui, |ui| {
++                            ui.allocate_ui_with_layout(
++                                ui.available_size(),
++                                egui::Layout::left_to_right(egui::Align::Center),
++                                |ui| {
++                                    for (id, webview) in window.webviews().into_iter() {
++                                        let favicon = favicon_textures
++                                            .get(&id)
++                                            .map(|(_, favicon)| favicon)
++                                            .copied();
++                                        Self::browser_tab(ui, window, webview, favicon);
++                                    }
++
++                                    let new_tab_button = ui.add(Gui::toolbar_button("+"));
++                                    new_tab_button.widget_info(|| {
++                                        let mut info = WidgetInfo::new(WidgetType::Button);
++                                        info.label = Some("New tab".into());
++                                        info
++                                    });
++                                    if new_tab_button.clicked() {
++                                        window.queue_user_interface_command(
++                                            UserInterfaceCommand::NewWebView,
++                                        );
++                                    }
++
 +                                    Self::bookmarks_menu(ui, window);
 +
-                                     let new_window_button = ui.add(Gui::toolbar_button("⊞"));
-                                     new_window_button.widget_info(|| {
-                                         let mut info = WidgetInfo::new(WidgetType::Button);
++                                    let new_window_button = ui.add(Gui::toolbar_button("⊞"));
++                                    new_window_button.widget_info(|| {
++                                        let mut info = WidgetInfo::new(WidgetType::Button);
++                                        info.label = Some("New window".into());
++                                        info
++                                    });
++                                    if new_window_button.clicked() {
++                                        let url = Url::parse("servo:newtab").expect("Should be able to unconditionally parse 'servo:newtab' as URL");
++                                        window.queue_user_interface_command(
++                                            UserInterfaceCommand::NewWindow(TopLevelWebViewCreationRequest::WithUrl(url)),
++                                        );
++                                    }
++                                },
++                            );
++                        })
++                });
++
+                 let frame = egui::Frame::default()
+                     .fill(ctx.style().visuals.window_fill)
+-                    .inner_margin(4.0);
+-                Panel::top("toolbar").frame(frame).show_inside(ctx, |ui| {
++                    .inner_margin(6.0);
++                let outer = Panel::top("toolbar").frame(frame).show_inside(ctx, |ui| {
+                     ui.allocate_ui_with_layout(
+                         ui.available_size(),
+                         egui::Layout::left_to_right(egui::Align::Center),
+@@ -508,10 +595,11 @@ impl Gui {
+ 
+                                     let location_id = egui::Id::new("location_input");
+                                     let location_field = ui.add_sized(
+-                                        ui.available_size(),
++                                        [ui.available_width(), 30.0],
+                                         egui::TextEdit::singleline(location)
++                                            .margin(egui::Margin::symmetric(10, 6))
+                                             .id(location_id)
+-                                            .hint_text("Search or enter address"),
++                                            .hint_text("Search or enter an address"),
+                                     );
+ 
+                                     if location_field.changed() {
+@@ -537,7 +625,7 @@ impl Gui {
+                                         // Select the whole input.
+                                         state.cursor.set_char_range(Some(CCursorRange::two(
+                                             CCursor::new(0),
+-                                            CCursor::new(location.len()),
++                                            CCursor::new(location.chars().count()),
+                                         )));
+                                         state.store(ui.ctx(), location_id);
+                                     }
+@@ -555,53 +643,6 @@ impl Gui {
+                     );
+                 });
+ 
+-                // A simple Tab header strip
+-                let outer = Panel::top("tabs").show_inside(ctx, |ui| {
+-                    // Add scroll for overflowing tabs
+-                    egui::ScrollArea::horizontal()
+-                        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+-                        .show(ui, |ui| {
+-                            ui.allocate_ui_with_layout(
+-                                ui.available_size(),
+-                                egui::Layout::left_to_right(egui::Align::Center),
+-                                |ui| {
+-                                    for (id, webview) in window.webviews().into_iter() {
+-                                        let favicon = favicon_textures
+-                                            .get(&id)
+-                                            .map(|(_, favicon)| favicon)
+-                                            .copied();
+-                                        Self::browser_tab(ui, window, webview, favicon);
+-                                    }
+-
+-                                    let new_tab_button = ui.add(Gui::toolbar_button("+"));
+-                                    new_tab_button.widget_info(|| {
+-                                        let mut info = WidgetInfo::new(WidgetType::Button);
+-                                        info.label = Some("New tab".into());
+-                                        info
+-                                    });
+-                                    if new_tab_button.clicked() {
+-                                        window.queue_user_interface_command(
+-                                            UserInterfaceCommand::NewWebView,
+-                                        );
+-                                    }
+-
+-                                    let new_window_button = ui.add(Gui::toolbar_button("⊞"));
+-                                    new_window_button.widget_info(|| {
+-                                        let mut info = WidgetInfo::new(WidgetType::Button);
+-                                        info.label = Some("New window".into());
+-                                        info
+-                                    });
+-                                    if new_window_button.clicked() {
+-                                        let url = Url::parse("servo:newtab").expect("Should be able to unconditionally parse 'servo:newtab' as URL");
+-                                        window.queue_user_interface_command(
+-                                            UserInterfaceCommand::NewWindow(TopLevelWebViewCreationRequest::WithUrl(url)),
+-                                        );
+-                                    }
+-                                },
+-                            );
+-                        })
+-                });
+-
+                 *toolbar_height = Length::new(outer.response.rect.max.y);
+             } else {
+                 *toolbar_height = Length::default();
+@@ -714,7 +755,14 @@ impl Gui {
+ 
+         let current_url_string = window
+             .active_webview()
+-            .and_then(|webview| Some(webview.url()?.to_string()));
++            .and_then(|webview| webview.url())
++            .map(|url| {
++                if url.as_str() == "servo:newtab" {
++                    String::new()
++                } else {
++                    url.to_string()
++                }
++            });
+         match current_url_string {
+             Some(location) if location != self.location => {
+                 self.location = location;
 diff --git a/ports/servoshell/desktop/headed_window.rs b/ports/servoshell/desktop/headed_window.rs
 index 7572dfb..ff7b6cb 100644
 --- a/ports/servoshell/desktop/headed_window.rs
@@ -100,6 +283,42 @@ index 0d75b96..078893e 100644
                <data android:scheme="http" />
                <data android:scheme="https" />
                <data android:mimeType="text/html"/>
+diff --git a/support/android/apk/servoapp/src/main/java/org/servo/servoshell/MainActivity.kt b/support/android/apk/servoapp/src/main/java/org/servo/servoshell/MainActivity.kt
+index 177643b..e9b3b7c 100644
+--- a/support/android/apk/servoapp/src/main/java/org/servo/servoshell/MainActivity.kt
++++ b/support/android/apk/servoapp/src/main/java/org/servo/servoshell/MainActivity.kt
+@@ -60,6 +60,11 @@ import org.servo.servoview.Servo
+ import org.servo.servoview.ServoNavigator
+ 
+ class MainActivity : ComponentActivity(), Servo.Client {
++    private val startPage by lazy {
++        val page = assets.open("flame-start.html").use { it.readBytes() }
++        "data:text/html;charset=utf-8;base64," +
++            android.util.Base64.encodeToString(page, android.util.Base64.NO_WRAP)
++    }
+     private val urlTextFieldState = TextFieldState()
+     private var isRefreshing by mutableStateOf(false)
+     private lateinit var historyManager: HistoryManager
+@@ -235,7 +240,7 @@ class MainActivity : ComponentActivity(), Servo.Client {
+                     softKeyboardVisible = softKeyboardVisible,
+                     args = intent.getStringExtra("servoargs"),
+                     initialUrl =
+-                        if (Intent.ACTION_VIEW == intent.action) intent.data.toString() else null,
++                        if (Intent.ACTION_VIEW == intent.action) intent.dataString ?: startPage else startPage,
+                     logStr = intent.getStringExtra("servolog"),
+                     client = this,
+                     navigator = navigator,
+@@ -327,8 +332,8 @@ class MainActivity : ComponentActivity(), Servo.Client {
+     }
+ 
+     override fun onUrlChanged(url: String) {
+-        urlTextFieldState.edit { replace(0, length, url) }
+-        currentUrl = url
++        currentUrl = if (url == startPage) "" else url
++        urlTextFieldState.edit { replace(0, length, currentUrl) }
+     }
+ 
+     companion object {
 diff --git a/support/android/apk/servoapp/src/main/res/values/strings.xml b/support/android/apk/servoapp/src/main/res/values/strings.xml
 index b1a843d..d624da3 100644
 --- a/support/android/apk/servoapp/src/main/res/values/strings.xml
