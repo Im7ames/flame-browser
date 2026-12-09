@@ -1,5 +1,5 @@
 <div align="center">
-  <img width="200px" height="200px" src="brand/logo-transparent.png" />
+  <a href="https://flame.jamesd.uk"><img width="200px" height="200px" src="brand/logo-transparent.png" /></a>
   <h1>Flame Browser</h1>
   <br />
 </div>
