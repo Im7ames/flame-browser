@@ -14,7 +14,7 @@ cat > "$root/usr/share/applications/org.flame.browser.desktop" <<'EOF'
 [Desktop Entry]
 Name=Flame
 Exec=flame %u
-Icon=/opt/flame/resources/servo.svg
+Icon=/opt/flame/resources/servo_64.png
 Type=Application
 Categories=Network;WebBrowser;
 MimeType=x-scheme-handler/http;x-scheme-handler/https;text/html;

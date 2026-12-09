@@ -8,6 +8,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 DefaultGroupName=Flame
 OutputBaseFilename=Flame-windows
+SetupIconFile={#Payload}\resources\servo.ico
 Compression=lzma2
 SolidCompression=yes
 UninstallDisplayIcon={app}\servoshell.exe

@@ -1,13 +1,74 @@
 diff --git a/ports/servoshell/desktop/gui.rs b/ports/servoshell/desktop/gui.rs
-index 84f78c9..d86e90d 100644
+index 84f78c9..74fec21 100644
 --- a/ports/servoshell/desktop/gui.rs
 +++ b/ports/servoshell/desktop/gui.rs
-@@ -305,7 +305,35 @@ impl Gui {
+@@ -65,6 +65,7 @@ use crate::window::{ServoShellWindow, TopLevelWebViewCreationRequest};
+ pub struct Gui {
+     rendering_context: Rc<OffscreenRenderingContext>,
+     context: EguiGlow,
++    flame_logo: egui::TextureHandle,
+     toolbar_height: Length<f32, DeviceIndependentPixel>,
+ 
+     location: String,
+@@ -250,9 +251,22 @@ impl Gui {
+             options.fallback_theme = egui::Theme::Light;
+         });
+ 
++        let logo = image::load_from_memory(include_bytes!("../../../resources/servo_64.png"))
++            .expect("Flame logo must be a valid PNG")
++            .into_rgba8();
++        let flame_logo = context.egui_ctx.load_texture(
++            "flame-logo",
++            egui::ColorImage::from_rgba_unmultiplied(
++                [logo.width() as usize, logo.height() as usize],
++                logo.as_raw(),
++            ),
++            egui::TextureOptions::LINEAR,
++        );
++
+         Self {
+             rendering_context,
+             context,
++            flame_logo,
+             toolbar_height: Default::default(),
+             location: initial_url.to_string(),
+             location_dirty: false,
+@@ -305,7 +319,65 @@ impl Gui {
      fn toolbar_button(text: &str) -> egui::Button<'_> {
          egui::Button::new(text)
              .frame(false)
 -            .min_size(Vec2 { x: 20.0, y: 20.0 })
 +            .min_size(Vec2 { x: 28.0, y: 28.0 })
++    }
++
++    fn window_controls(ui: &mut egui::Ui, native: &Window, window: &ServoShellWindow) {
++        let control = |ui: &mut egui::Ui, glyph: &str, label: &str| {
++            let response = ui.add(Self::toolbar_button(glyph)).on_hover_text(label);
++            response.widget_info(|| {
++                let mut info = WidgetInfo::new(WidgetType::Button);
++                info.label = Some(label.into());
++                info
++            });
++            response.clicked()
++        };
++        if control(ui, "×", "Close window") {
++            window.schedule_close();
++        }
++        let maximized = native.is_maximized();
++        let (glyph, label) = if maximized { ("❐", "Restore window") } else { ("□", "Maximize window") };
++        if control(ui, glyph, label) {
++            native.set_maximized(!maximized);
++        }
++        if control(ui, "−", "Minimize window") {
++            native.set_minimized(true);
++        }
++        let (_, drag) = ui.allocate_exact_size(egui::vec2(36.0, 28.0), egui::Sense::click_and_drag());
++        let drag = drag.on_hover_text("Move window");
++        if drag.double_clicked() {
++            native.set_maximized(!maximized);
++        } else if drag.drag_started() {
++            let _ = native.drag_window();
++        }
 +    }
 +
 +    fn bookmarks_menu(ui: &mut egui::Ui, window: &ServoShellWindow) {
@@ -39,7 +100,7 @@ index 84f78c9..d86e90d 100644
      }
  
      /// Draws a browser tab, checking for clicks and queues appropriate [`UserInterfaceCommand`]s.
-@@ -323,12 +351,16 @@ impl Gui {
+@@ -323,12 +395,16 @@ impl Gui {
              _ => "New Tab".into(),
          };
  
@@ -59,7 +120,7 @@ index 84f78c9..d86e90d 100644
          {
              tab_frame.content_ui.add_space(5.0);
  
-@@ -368,7 +400,7 @@ impl Gui {
+@@ -368,7 +444,7 @@ impl Gui {
  
              let close_button = tab_frame
                  .content_ui
@@ -68,7 +129,15 @@ index 84f78c9..d86e90d 100644
              close_button.widget_info(|| {
                  let mut info = WidgetInfo::new(WidgetType::Button);
                  info.label = Some("Close".into());
-@@ -420,10 +452,65 @@ impl Gui {
+@@ -406,6 +482,7 @@ impl Gui {
+             rendering_context,
+             context,
+             toolbar_height,
++            flame_logo,
+             location,
+             location_dirty,
+             favicon_textures,
+@@ -420,10 +497,77 @@ impl Gui {
              // when not displaying the URL bar: https://github.com/servo/servo/issues/32443
              // Show toolbar unless fullscreen is from document (web API)
              if !headed_window.is_fullscreen_from_document() {
@@ -80,51 +149,63 @@ index 84f78c9..d86e90d 100644
 +                };
 +                let strip = egui::Frame::NONE.fill(strip_fill).inner_margin(6.0);
 +                Panel::top("tabs").frame(strip).show_inside(ctx, |ui| {
-+                    // Add scroll for overflowing tabs
-+                    egui::ScrollArea::horizontal()
-+                        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-+                        .show(ui, |ui| {
-+                            ui.allocate_ui_with_layout(
-+                                ui.available_size(),
-+                                egui::Layout::left_to_right(egui::Align::Center),
-+                                |ui| {
-+                                    for (id, webview) in window.webviews().into_iter() {
-+                                        let favicon = favicon_textures
-+                                            .get(&id)
-+                                            .map(|(_, favicon)| favicon)
-+                                            .copied();
-+                                        Self::browser_tab(ui, window, webview, favicon);
-+                                    }
++                    ui.horizontal(|ui| {
++                        ui.add(egui::Image::from_texture((
++                            flame_logo.id(), egui::vec2(18.0, 18.0),
++                        )));
++                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
++                            if !winit_window.is_decorated() {
++                                Self::window_controls(ui, winit_window, window);
++                            }
++                            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
++                                // Add scroll for overflowing tabs
++                                egui::ScrollArea::horizontal()
++                                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
++                                    .show(ui, |ui| {
++                                        ui.allocate_ui_with_layout(
++                                            ui.available_size(),
++                                            egui::Layout::left_to_right(egui::Align::Center),
++                                            |ui| {
++                                                for (id, webview) in window.webviews().into_iter() {
++                                                    let favicon = favicon_textures
++                                                        .get(&id)
++                                                        .map(|(_, favicon)| favicon)
++                                                        .copied();
++                                                    Self::browser_tab(ui, window, webview, favicon);
++                                                }
 +
-+                                    let new_tab_button = ui.add(Gui::toolbar_button("+"));
-+                                    new_tab_button.widget_info(|| {
-+                                        let mut info = WidgetInfo::new(WidgetType::Button);
-+                                        info.label = Some("New tab".into());
-+                                        info
-+                                    });
-+                                    if new_tab_button.clicked() {
-+                                        window.queue_user_interface_command(
-+                                            UserInterfaceCommand::NewWebView,
++                                                let new_tab_button = ui.add(Gui::toolbar_button("+"));
++                                                new_tab_button.widget_info(|| {
++                                                    let mut info = WidgetInfo::new(WidgetType::Button);
++                                                    info.label = Some("New tab".into());
++                                                    info
++                                                });
++                                                if new_tab_button.clicked() {
++                                                    window.queue_user_interface_command(
++                                                        UserInterfaceCommand::NewWebView,
++                                                    );
++                                                }
++
++                                                Self::bookmarks_menu(ui, window);
++
++                                                let new_window_button = ui.add(Gui::toolbar_button("⊞"));
++                                                new_window_button.widget_info(|| {
++                                                    let mut info = WidgetInfo::new(WidgetType::Button);
++                                                    info.label = Some("New window".into());
++                                                    info
++                                                });
++                                                if new_window_button.clicked() {
++                                                    let url = Url::parse("servo:newtab").expect("Should be able to unconditionally parse 'servo:newtab' as URL");
++                                                    window.queue_user_interface_command(
++                                                        UserInterfaceCommand::NewWindow(TopLevelWebViewCreationRequest::WithUrl(url)),
++                                                    );
++                                                }
++                                            },
 +                                        );
-+                                    }
-+
-+                                    Self::bookmarks_menu(ui, window);
-+
-+                                    let new_window_button = ui.add(Gui::toolbar_button("⊞"));
-+                                    new_window_button.widget_info(|| {
-+                                        let mut info = WidgetInfo::new(WidgetType::Button);
-+                                        info.label = Some("New window".into());
-+                                        info
 +                                    });
-+                                    if new_window_button.clicked() {
-+                                        let url = Url::parse("servo:newtab").expect("Should be able to unconditionally parse 'servo:newtab' as URL");
-+                                        window.queue_user_interface_command(
-+                                            UserInterfaceCommand::NewWindow(TopLevelWebViewCreationRequest::WithUrl(url)),
-+                                        );
-+                                    }
-+                                },
-+                            );
-+                        })
++                            });
++                        });
++                    });
 +                });
 +
                  let frame = egui::Frame::default()
@@ -136,7 +217,7 @@ index 84f78c9..d86e90d 100644
                      ui.allocate_ui_with_layout(
                          ui.available_size(),
                          egui::Layout::left_to_right(egui::Align::Center),
-@@ -508,10 +595,11 @@ impl Gui {
+@@ -508,10 +652,11 @@ impl Gui {
  
                                      let location_id = egui::Id::new("location_input");
                                      let location_field = ui.add_sized(
@@ -150,7 +231,7 @@ index 84f78c9..d86e90d 100644
                                      );
  
                                      if location_field.changed() {
-@@ -537,7 +625,7 @@ impl Gui {
+@@ -537,7 +682,7 @@ impl Gui {
                                          // Select the whole input.
                                          state.cursor.set_char_range(Some(CCursorRange::two(
                                              CCursor::new(0),
@@ -159,7 +240,7 @@ index 84f78c9..d86e90d 100644
                                          )));
                                          state.store(ui.ctx(), location_id);
                                      }
-@@ -555,53 +643,6 @@ impl Gui {
+@@ -555,53 +700,6 @@ impl Gui {
                      );
                  });
  
@@ -213,7 +294,7 @@ index 84f78c9..d86e90d 100644
                  *toolbar_height = Length::new(outer.response.rect.max.y);
              } else {
                  *toolbar_height = Length::default();
-@@ -714,7 +755,14 @@ impl Gui {
+@@ -714,7 +812,14 @@ impl Gui {
  
          let current_url_string = window
              .active_webview()
@@ -230,7 +311,7 @@ index 84f78c9..d86e90d 100644
              Some(location) if location != self.location => {
                  self.location = location;
 diff --git a/ports/servoshell/desktop/headed_window.rs b/ports/servoshell/desktop/headed_window.rs
-index 7572dfb..ff7b6cb 100644
+index 7572dfb..64e1887 100644
 --- a/ports/servoshell/desktop/headed_window.rs
 +++ b/ports/servoshell/desktop/headed_window.rs
 @@ -57,7 +57,7 @@ use crate::window::{
@@ -242,7 +323,15 @@ index 7572dfb..ff7b6cb 100644
  
  pub struct HeadedWindow {
      /// The [`EventLoopProxy`] for this [`HeadedWindow`].
-@@ -130,7 +130,7 @@ impl HeadedWindow {
+@@ -118,7 +118,6 @@ impl HeadedWindow {
+         let window_attr = winit::window::Window::default_attributes()
+             .with_title(INITIAL_WINDOW_TITLE.to_string())
+             .with_decorations(!no_native_titlebar)
+-            .with_transparent(no_native_titlebar)
+             .with_inner_size(LogicalSize::new(inner_size.width, inner_size.height))
+             .with_min_inner_size(LogicalSize::new(
+                 MIN_WINDOW_INNER_SIZE.width,
+@@ -130,7 +129,7 @@ impl HeadedWindow {
  
          // Set a name so it can be pinned to taskbars in Linux.
          #[cfg(target_os = "linux")]
@@ -251,6 +340,30 @@ index 7572dfb..ff7b6cb 100644
  
          #[allow(deprecated)]
          let winit_window = event_loop
+diff --git a/ports/servoshell/prefs.rs b/ports/servoshell/prefs.rs
+index 236106c..49bb7ef 100644
+--- a/ports/servoshell/prefs.rs
++++ b/ports/servoshell/prefs.rs
+@@ -486,6 +486,10 @@ struct CmdArgs {
+     #[bpaf(short('b'), long)]
+     no_native_titlebar: bool,
+ 
++    /// Show the operating system's native title bar.
++    #[bpaf(long)]
++    native_titlebar: bool,
++
+     /// Path to an output image. The format of the image is determined by the extension.
+     /// Supports all formats that `rust-image` does.
+     #[bpaf(short('o'), argument("test.png"), long)]
+@@ -720,7 +724,7 @@ fn parse_arguments_helper(args_without_binary: Args) -> ArgumentParsingResult {
+ 
+     let servoshell_preferences = ServoShellPreferences {
+         url: Some(cmd_args.url),
+-        no_native_titlebar: cmd_args.no_native_titlebar,
++        no_native_titlebar: cmd_args.no_native_titlebar || !cmd_args.native_titlebar,
+         device_pixel_ratio_override: cmd_args.device_pixel_ratio,
+         clean_shutdown: cmd_args.clean_shutdown,
+         headless: cmd_args.headless,
 diff --git a/support/android/apk/servoapp/build.gradle.kts b/support/android/apk/servoapp/build.gradle.kts
 index 92faefa..d211f9b 100644
 --- a/support/android/apk/servoapp/build.gradle.kts
@@ -265,9 +378,18 @@ index 92faefa..d211f9b 100644
          targetSdk = 34
          versionCode = generatedVersionCode
 diff --git a/support/android/apk/servoapp/src/main/AndroidManifest.xml b/support/android/apk/servoapp/src/main/AndroidManifest.xml
-index 0d75b96..078893e 100644
+index 0d75b96..da8091d 100644
 --- a/support/android/apk/servoapp/src/main/AndroidManifest.xml
 +++ b/support/android/apk/servoapp/src/main/AndroidManifest.xml
+@@ -10,7 +10,7 @@
+     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+ 
+-    <application android:label="@string/app_name" android:icon="@mipmap/servo">
++    <application android:label="@string/app_name" android:icon="@mipmap/flame">
+         <activity android:name=".MainActivity"
+             android:configChanges="density|keyboardHidden|navigation|orientation|screenSize|uiMode"
+             android:exported="true"
 @@ -28,14 +28,11 @@
                <category android:name="android.intent.category.BROWSABLE" />
                <data android:scheme="http" />
