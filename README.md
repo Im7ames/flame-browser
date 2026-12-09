@@ -1,4 +1,8 @@
-# Flame Browser
+<div align="center">
+  <img width="200px" height="200px" src="brand/logo-transparent.png" />
+  <h1>Flame Browser</h1>
+  <br />
+</div>
 
 Flame is built on Servo 0.8.0. The same Rust engine fetches and renders pages on desktop and Android. The desktop shell provides tabs, navigation and bookmarks; the Android host uses Servo through JNI.
 
