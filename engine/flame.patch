@@ -1,78 +1,70 @@
 diff --git a/ports/servoshell/desktop/gui.rs b/ports/servoshell/desktop/gui.rs
-index 84f78c9..74fec21 100644
+index 84f78c9..098a22f 100644
 --- a/ports/servoshell/desktop/gui.rs
 +++ b/ports/servoshell/desktop/gui.rs
-@@ -65,6 +65,7 @@ use crate::window::{ServoShellWindow, TopLevelWebViewCreationRequest};
- pub struct Gui {
-     rendering_context: Rc<OffscreenRenderingContext>,
-     context: EguiGlow,
-+    flame_logo: egui::TextureHandle,
-     toolbar_height: Length<f32, DeviceIndependentPixel>,
+@@ -25,7 +25,7 @@ use dpi::PhysicalSize;
+ use egui::text::{CCursor, CCursorRange};
+ use egui::text_edit::TextEditState;
+ use egui::{
+-    Button, FontDefinitions, Id, Key, Label, LayerId, Modifiers, Order, PaintCallback, Panel, Vec2,
++    Button, FontDefinitions, Id, Key, Label, LayerId, Modifiers, Order, PaintCallback, Panel,
+     WidgetInfo, WidgetType, pos2,
+ };
+ #[cfg(any(
+@@ -303,9 +303,79 @@ impl Gui {
  
-     location: String,
-@@ -250,9 +251,22 @@ impl Gui {
-             options.fallback_theme = egui::Theme::Light;
-         });
- 
-+        let logo = image::load_from_memory(include_bytes!("../../../resources/servo_64.png"))
-+            .expect("Flame logo must be a valid PNG")
-+            .into_rgba8();
-+        let flame_logo = context.egui_ctx.load_texture(
-+            "flame-logo",
-+            egui::ColorImage::from_rgba_unmultiplied(
-+                [logo.width() as usize, logo.height() as usize],
-+                logo.as_raw(),
-+            ),
-+            egui::TextureOptions::LINEAR,
-+        );
-+
-         Self {
-             rendering_context,
-             context,
-+            flame_logo,
-             toolbar_height: Default::default(),
-             location: initial_url.to_string(),
-             location_dirty: false,
-@@ -305,7 +319,65 @@ impl Gui {
+     /// Create a frameless button with square sizing, as used in the toolbar.
      fn toolbar_button(text: &str) -> egui::Button<'_> {
-         egui::Button::new(text)
+-        egui::Button::new(text)
++        egui::Button::new(egui::RichText::new(text).size(16.0))
              .frame(false)
 -            .min_size(Vec2 { x: 20.0, y: 20.0 })
-+            .min_size(Vec2 { x: 28.0, y: 28.0 })
++            .min_size(egui::vec2(30.0, 30.0))
++    }
++
++    fn icon_button(ui: &mut egui::Ui, glyph: &str, label: &str) -> egui::Response {
++        let response = ui.add(Self::toolbar_button(glyph)).on_hover_text(label);
++        Self::label_button(&response, label);
++        response
++    }
++
++    fn label_button(response: &egui::Response, label: &str) {
++        response.widget_info(|| {
++            let mut info = WidgetInfo::new(WidgetType::Button);
++            info.label = Some(label.into());
++            info
++        });
 +    }
 +
 +    fn window_controls(ui: &mut egui::Ui, native: &Window, window: &ServoShellWindow) {
-+        let control = |ui: &mut egui::Ui, glyph: &str, label: &str| {
-+            let response = ui.add(Self::toolbar_button(glyph)).on_hover_text(label);
-+            response.widget_info(|| {
-+                let mut info = WidgetInfo::new(WidgetType::Button);
-+                info.label = Some(label.into());
-+                info
-+            });
-+            response.clicked()
-+        };
-+        if control(ui, "×", "Close window") {
++        if Self::icon_button(ui, "×", "Close window").clicked() {
 +            window.schedule_close();
 +        }
 +        let maximized = native.is_maximized();
 +        let (glyph, label) = if maximized { ("❐", "Restore window") } else { ("□", "Maximize window") };
-+        if control(ui, glyph, label) {
++        if Self::icon_button(ui, glyph, label).clicked() {
 +            native.set_maximized(!maximized);
 +        }
-+        if control(ui, "−", "Minimize window") {
++        if Self::icon_button(ui, "−", "Minimize window").clicked() {
 +            native.set_minimized(true);
 +        }
-+        let (_, drag) = ui.allocate_exact_size(egui::vec2(36.0, 28.0), egui::Sense::click_and_drag());
++    }
++
++    fn window_drag_area(ui: &mut egui::Ui, native: &Window) {
++        let (_, drag) = ui.allocate_exact_size(egui::vec2(36.0, 30.0), egui::Sense::click_and_drag());
 +        let drag = drag.on_hover_text("Move window");
 +        if drag.double_clicked() {
-+            native.set_maximized(!maximized);
++            native.set_maximized(!native.is_maximized());
 +        } else if drag.drag_started() {
 +            let _ = native.drag_window();
 +        }
 +    }
 +
 +    fn bookmarks_menu(ui: &mut egui::Ui, window: &ServoShellWindow) {
-+        ui.menu_button("Bookmarks", |ui| {
++        let (response, _) = egui::containers::menu::MenuButton::from_button(
++            Self::toolbar_button("☆"),
++        )
++        .ui(ui, |ui| {
 +            let Some(folder) = dirs::data_local_dir().map(|p| p.join("Flame")) else { return };
 +            let path = folder.join("bookmarks.json");
 +            let mut links: Vec<String> = std::fs::read(&path).ok()
@@ -97,10 +89,11 @@ index 84f78c9..74fec21 100644
 +                }
 +            }
 +        });
++        Self::label_button(&response.on_hover_text("Bookmarks"), "Bookmarks");
      }
  
      /// Draws a browser tab, checking for clicks and queues appropriate [`UserInterfaceCommand`]s.
-@@ -323,12 +395,16 @@ impl Gui {
+@@ -323,12 +393,16 @@ impl Gui {
              _ => "New Tab".into(),
          };
  
@@ -120,7 +113,7 @@ index 84f78c9..74fec21 100644
          {
              tab_frame.content_ui.add_space(5.0);
  
-@@ -368,7 +444,7 @@ impl Gui {
+@@ -368,7 +442,7 @@ impl Gui {
  
              let close_button = tab_frame
                  .content_ui
@@ -129,15 +122,7 @@ index 84f78c9..74fec21 100644
              close_button.widget_info(|| {
                  let mut info = WidgetInfo::new(WidgetType::Button);
                  info.label = Some("Close".into());
-@@ -406,6 +482,7 @@ impl Gui {
-             rendering_context,
-             context,
-             toolbar_height,
-+            flame_logo,
-             location,
-             location_dirty,
-             favicon_textures,
-@@ -420,10 +497,77 @@ impl Gui {
+@@ -420,16 +494,68 @@ impl Gui {
              // when not displaying the URL bar: https://github.com/servo/servo/issues/32443
              // Show toolbar unless fullscreen is from document (web API)
              if !headed_window.is_fullscreen_from_document() {
@@ -149,61 +134,46 @@ index 84f78c9..74fec21 100644
 +                };
 +                let strip = egui::Frame::NONE.fill(strip_fill).inner_margin(6.0);
 +                Panel::top("tabs").frame(strip).show_inside(ctx, |ui| {
-+                    ui.horizontal(|ui| {
-+                        ui.add(egui::Image::from_texture((
-+                            flame_logo.id(), egui::vec2(18.0, 18.0),
-+                        )));
-+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-+                            if !winit_window.is_decorated() {
-+                                Self::window_controls(ui, winit_window, window);
-+                            }
-+                            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-+                                // Add scroll for overflowing tabs
-+                                egui::ScrollArea::horizontal()
-+                                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-+                                    .show(ui, |ui| {
-+                                        ui.allocate_ui_with_layout(
-+                                            ui.available_size(),
-+                                            egui::Layout::left_to_right(egui::Align::Center),
-+                                            |ui| {
-+                                                for (id, webview) in window.webviews().into_iter() {
-+                                                    let favicon = favicon_textures
-+                                                        .get(&id)
-+                                                        .map(|(_, favicon)| favicon)
-+                                                        .copied();
-+                                                    Self::browser_tab(ui, window, webview, favicon);
-+                                                }
++                    ui.spacing_mut().item_spacing.x = 4.0;
++                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
++                        let frameless = !winit_window.is_decorated();
++                        if frameless {
++                            Self::window_controls(ui, winit_window, window);
++                            ui.add_space(6.0);
++                        }
++                        if Self::icon_button(ui, "⊞", "New window").clicked() {
++                            let url = Url::parse("servo:newtab").expect("Valid new-tab URL");
++                            window.queue_user_interface_command(UserInterfaceCommand::NewWindow(
++                                TopLevelWebViewCreationRequest::WithUrl(url),
++                            ));
++                        }
++                        Self::bookmarks_menu(ui, window);
++                        if frameless {
++                            Self::window_drag_area(ui, winit_window);
++                        }
 +
-+                                                let new_tab_button = ui.add(Gui::toolbar_button("+"));
-+                                                new_tab_button.widget_info(|| {
-+                                                    let mut info = WidgetInfo::new(WidgetType::Button);
-+                                                    info.label = Some("New tab".into());
-+                                                    info
-+                                                });
-+                                                if new_tab_button.clicked() {
-+                                                    window.queue_user_interface_command(
-+                                                        UserInterfaceCommand::NewWebView,
-+                                                    );
-+                                                }
-+
-+                                                Self::bookmarks_menu(ui, window);
-+
-+                                                let new_window_button = ui.add(Gui::toolbar_button("⊞"));
-+                                                new_window_button.widget_info(|| {
-+                                                    let mut info = WidgetInfo::new(WidgetType::Button);
-+                                                    info.label = Some("New window".into());
-+                                                    info
-+                                                });
-+                                                if new_window_button.clicked() {
-+                                                    let url = Url::parse("servo:newtab").expect("Should be able to unconditionally parse 'servo:newtab' as URL");
-+                                                    window.queue_user_interface_command(
-+                                                        UserInterfaceCommand::NewWindow(TopLevelWebViewCreationRequest::WithUrl(url)),
-+                                                    );
-+                                                }
-+                                            },
-+                                        );
-+                                    });
-+                            });
++                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
++                            egui::ScrollArea::horizontal()
++                                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
++                                .show(ui, |ui| {
++                                    ui.allocate_ui_with_layout(
++                                        egui::vec2(ui.available_width(), 30.0),
++                                        egui::Layout::left_to_right(egui::Align::Center),
++                                        |ui| {
++                                            for (id, webview) in window.webviews() {
++                                                let favicon = favicon_textures
++                                                    .get(&id)
++                                                    .map(|(_, favicon)| *favicon);
++                                                Self::browser_tab(ui, window, webview, favicon);
++                                            }
++                                            if Self::icon_button(ui, "+", "New tab").clicked() {
++                                                window.queue_user_interface_command(
++                                                    UserInterfaceCommand::NewWebView,
++                                                );
++                                            }
++                                        },
++                                    );
++                                });
 +                        });
 +                    });
 +                });
@@ -217,7 +187,32 @@ index 84f78c9..74fec21 100644
                      ui.allocate_ui_with_layout(
                          ui.available_size(),
                          egui::Layout::left_to_right(egui::Align::Center),
-@@ -508,10 +652,11 @@ impl Gui {
+                         |ui| {
+                             let back_button =
+-                                ui.add_enabled(self.can_go_back, Gui::toolbar_button("⏴"));
++                                ui.add_enabled(self.can_go_back, Gui::toolbar_button("←"));
+                             back_button.widget_info(|| {
+                                 let mut info = WidgetInfo::new(WidgetType::Button);
+                                 info.label = Some("Back".into());
+@@ -441,7 +567,7 @@ impl Gui {
+                             }
+ 
+                             let forward_button =
+-                                ui.add_enabled(self.can_go_forward, Gui::toolbar_button("⏵"));
++                                ui.add_enabled(self.can_go_forward, Gui::toolbar_button("→"));
+                             forward_button.widget_info(|| {
+                                 let mut info = WidgetInfo::new(WidgetType::Button);
+                                 info.label = Some("Forward".into());
+@@ -454,7 +580,7 @@ impl Gui {
+ 
+                             match self.load_status {
+                                 LoadStatus::Started | LoadStatus::HeadParsed => {
+-                                    let stop_button = ui.add(Gui::toolbar_button("X"));
++                                    let stop_button = ui.add(Gui::toolbar_button("×"));
+                                     stop_button.widget_info(|| {
+                                         let mut info = WidgetInfo::new(WidgetType::Button);
+                                         info.label = Some("Stop".into());
+@@ -508,10 +634,11 @@ impl Gui {
  
                                      let location_id = egui::Id::new("location_input");
                                      let location_field = ui.add_sized(
@@ -231,7 +226,7 @@ index 84f78c9..74fec21 100644
                                      );
  
                                      if location_field.changed() {
-@@ -537,7 +682,7 @@ impl Gui {
+@@ -537,7 +664,7 @@ impl Gui {
                                          // Select the whole input.
                                          state.cursor.set_char_range(Some(CCursorRange::two(
                                              CCursor::new(0),
@@ -240,7 +235,7 @@ index 84f78c9..74fec21 100644
                                          )));
                                          state.store(ui.ctx(), location_id);
                                      }
-@@ -555,53 +700,6 @@ impl Gui {
+@@ -555,53 +682,6 @@ impl Gui {
                      );
                  });
  
@@ -294,7 +289,7 @@ index 84f78c9..74fec21 100644
                  *toolbar_height = Length::new(outer.response.rect.max.y);
              } else {
                  *toolbar_height = Length::default();
-@@ -714,7 +812,14 @@ impl Gui {
+@@ -714,7 +794,14 @@ impl Gui {
  
          let current_url_string = window
              .active_webview()
