@@ -63,6 +63,8 @@ jobs:
           .\mach fetch
           .\mach bootstrap-gstreamer
       - if: matrix.target != 'android'
+        env:
+          FLAME_VERSION: ${{ inputs.release_version || 'v0.0.0' }}
         working-directory: engine/source
         run: |
           ./mach build --release --locked
@@ -109,8 +111,12 @@ jobs:
         run: |
           source='engine/source/${{ matrix.package }}'
           cp "$source" Flame-macos.dmg
+      - if: matrix.target == 'windows'
+        run: Copy-Item 'engine/source/${{ matrix.package }}' Flame-windows.zip
+      - if: matrix.target == 'linux'
+        run: cp 'engine/source/${{ matrix.package }}' Flame-linux.tar.gz
       - uses: actions/upload-artifact@v4
         with:
           name: Flame-${{ matrix.target }}
-          path: Flame-*.*
+          path: Flame*.*
           if-no-files-found: error

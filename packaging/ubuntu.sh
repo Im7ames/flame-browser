@@ -24,7 +24,7 @@ Package: flame-browser
 Version: ${version#v}
 Architecture: amd64
 Maintainer: Flame Browser <https://github.com/Im7ames/flame-browser>
-Depends: libc6, libgcc-s1, libstdc++6, libglib2.0-0t64, libgtk-3-0t64, libegl1, libgl1, libx11-6, libxcb1, libxkbcommon0, libudev1, libgstreamer1.0-0, libgstreamer-plugins-base1.0-0
+Depends: curl, pkexec, libc6, libgcc-s1, libstdc++6, libglib2.0-0t64, libgtk-3-0t64, libegl1, libgl1, libx11-6, libxcb1, libxkbcommon0, libudev1, libgstreamer1.0-0, libgstreamer-plugins-base1.0-0
 Recommends: gstreamer1.0-plugins-good
 Description: Flame web browser powered by Servo
 EOF

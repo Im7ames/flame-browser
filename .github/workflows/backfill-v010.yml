@@ -29,6 +29,7 @@ jobs:
           choco install innosetup -y --no-progress
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           ./packaging/windows.ps1 Flame-windows.zip v0.1.0
+          Move-Item Flame.exe Flame-windows.exe
       - if: runner.os == 'Linux'
         run: bash packaging/ubuntu.sh Flame-linux.tar.gz v0.1.0 Flame-ubuntu.deb
       - uses: actions/upload-artifact@v4

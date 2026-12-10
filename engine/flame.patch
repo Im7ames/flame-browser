@@ -1,5 +1,60 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 52d07bd..9e13f6d 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -9977,8 +9977,10 @@ dependencies = [
+  "servo-allocator",
+  "servo-base",
+  "servo-webdriver-server",
++ "sha2 0.11.1",
+  "signal-hook-registry",
+  "surfman",
++ "tempfile",
+  "tokio",
+  "tracing",
+  "tracing-perfetto",
+diff --git a/ports/servoshell/Cargo.toml b/ports/servoshell/Cargo.toml
+index f5a6577..05be2b5 100644
+--- a/ports/servoshell/Cargo.toml
++++ b/ports/servoshell/Cargo.toml
+@@ -27,10 +27,10 @@ workspace = true
+ winresource = { workspace = true }
+ 
+ [package.metadata.winresource]
+-FileDescription = "ServoShell"
++FileDescription = "Flame"
+ LegalCopyright = "© The Servo Project Developers"
+-OriginalFilename = "servoshell.exe"
+-ProductName = "ServoShell"
++OriginalFilename = "Flame.exe"
++ProductName = "Flame"
+ 
+ [features]
+ # Don't add new features to `default` directly. Add to `default_base` instead.
+@@ -81,6 +81,8 @@ webgpu = ["servo/webgpu"]
+ webxr = ["servo/webxr"]
+ 
+ [dependencies]
++sha2 = { workspace = true }
++tempfile = { workspace = true }
+ accesskit = { workspace = true }
+ bpaf = { workspace = true, features = ["derive"] }
+ cfg-if = { workspace = true }
+diff --git a/ports/servoshell/desktop/app.rs b/ports/servoshell/desktop/app.rs
+index 3c15aa8..2b6406e 100644
+--- a/ports/servoshell/desktop/app.rs
++++ b/ports/servoshell/desktop/app.rs
+@@ -92,6 +92,8 @@ impl App {
+             protocols::resource::ResourceProtocolHandler::default(),
+         );
+ 
++        let _ = protocol_registry.register("flame", protocols::servo::ServoProtocolHandler::default());
++
+         let servo_builder = ServoBuilder::default()
+             .opts(self.opts.clone())
+             .preferences(self.preferences.clone())
 diff --git a/ports/servoshell/desktop/gui.rs b/ports/servoshell/desktop/gui.rs
-index 84f78c9..098a22f 100644
+index 84f78c9..834f66a 100644
 --- a/ports/servoshell/desktop/gui.rs
 +++ b/ports/servoshell/desktop/gui.rs
 @@ -25,7 +25,7 @@ use dpi::PhysicalSize;
@@ -11,14 +66,35 @@ index 84f78c9..098a22f 100644
      WidgetInfo, WidgetType, pos2,
  };
  #[cfg(any(
-@@ -303,9 +303,79 @@ impl Gui {
+@@ -232,8 +232,18 @@ impl Gui {
+             false,
+         );
+ 
+-        let font_definitions = configure_fonts();
++        super::flame_update::start(context.egui_ctx.clone());
++        let mut font_definitions = configure_fonts();
++        let icons = "Flame icons".to_owned();
++        font_definitions.font_data.insert(icons.clone(), Arc::new(FontData::from_static(include_bytes!("fa-solid-900.ttf"))));
++        font_definitions.families.insert(FontFamily::Name(icons.clone().into()), vec![icons]);
+         context.egui_ctx.set_fonts(font_definitions);
++        let theme = dirs::data_local_dir().and_then(|p| fs::read_to_string(p.join("Flame/theme")).ok());
++        context.egui_ctx.set_theme(match theme.as_deref() {
++            Some("Light") => egui::ThemePreference::Light,
++            Some("Dark") => egui::ThemePreference::Dark,
++            _ => egui::ThemePreference::System,
++        });
+ 
+         context
+             .egui_winit
+@@ -303,9 +313,91 @@ impl Gui {
  
      /// Create a frameless button with square sizing, as used in the toolbar.
      fn toolbar_button(text: &str) -> egui::Button<'_> {
 -        egui::Button::new(text)
-+        egui::Button::new(egui::RichText::new(text).size(16.0))
-             .frame(false)
+-            .frame(false)
 -            .min_size(Vec2 { x: 20.0, y: 20.0 })
++        egui::Button::new(egui::RichText::new(text).family(FontFamily::Name("Flame icons".into())).size(15.0))
++            .frame(true)
 +            .min_size(egui::vec2(30.0, 30.0))
 +    }
 +
@@ -36,16 +112,28 @@ index 84f78c9..098a22f 100644
 +        });
 +    }
 +
++    fn theme_options(ui: &mut egui::Ui) {
++        ui.label("Appearance");
++        for (name, mode) in [("System", egui::ThemePreference::System), ("Light", egui::ThemePreference::Light), ("Dark", egui::ThemePreference::Dark)] {
++            if ui.selectable_label(ui.ctx().options(|o| o.theme_preference == mode), name).clicked() {
++                ui.ctx().set_theme(mode);
++                if let Some(dir) = dirs::data_local_dir().map(|p| p.join("Flame")) {
++                    let _ = fs::create_dir_all(&dir).and_then(|_| fs::write(dir.join("theme"), name));
++                }
++            }
++        }
++    }
++
 +    fn window_controls(ui: &mut egui::Ui, native: &Window, window: &ServoShellWindow) {
-+        if Self::icon_button(ui, "×", "Close window").clicked() {
++        if Self::icon_button(ui, "\u{f00d}", "Close window").clicked() {
 +            window.schedule_close();
 +        }
 +        let maximized = native.is_maximized();
-+        let (glyph, label) = if maximized { ("❐", "Restore window") } else { ("□", "Maximize window") };
++        let (glyph, label) = if maximized { ("\u{f2d2}", "Restore window") } else { ("\u{f2d0}", "Maximize window") };
 +        if Self::icon_button(ui, glyph, label).clicked() {
 +            native.set_maximized(!maximized);
 +        }
-+        if Self::icon_button(ui, "−", "Minimize window").clicked() {
++        if Self::icon_button(ui, "\u{f2d1}", "Minimize window").clicked() {
 +            native.set_minimized(true);
 +        }
 +    }
@@ -62,7 +150,7 @@ index 84f78c9..098a22f 100644
 +
 +    fn bookmarks_menu(ui: &mut egui::Ui, window: &ServoShellWindow) {
 +        let (response, _) = egui::containers::menu::MenuButton::from_button(
-+            Self::toolbar_button("☆"),
++            Self::toolbar_button("\u{f005}"),
 +        )
 +        .ui(ui, |ui| {
 +            let Some(folder) = dirs::data_local_dir().map(|p| p.join("Flame")) else { return };
@@ -93,7 +181,7 @@ index 84f78c9..098a22f 100644
      }
  
      /// Draws a browser tab, checking for clicks and queues appropriate [`UserInterfaceCommand`]s.
-@@ -323,12 +393,16 @@ impl Gui {
+@@ -323,12 +415,16 @@ impl Gui {
              _ => "New Tab".into(),
          };
  
@@ -113,16 +201,23 @@ index 84f78c9..098a22f 100644
          {
              tab_frame.content_ui.add_space(5.0);
  
-@@ -368,7 +442,7 @@ impl Gui {
+@@ -368,7 +464,7 @@ impl Gui {
  
              let close_button = tab_frame
                  .content_ui
 -                .add(egui::Button::new("X").fill(egui::Color32::TRANSPARENT));
-+                .add(egui::Button::new("×").fill(egui::Color32::TRANSPARENT));
++                .add(Self::toolbar_button("\u{f00d}").min_size(egui::vec2(20.0, 20.0)));
              close_button.widget_info(|| {
                  let mut info = WidgetInfo::new(WidgetType::Button);
                  info.label = Some("Close".into());
-@@ -420,16 +494,68 @@ impl Gui {
+@@ -414,22 +510,107 @@ impl Gui {
+ 
+         let winit_window = headed_window.winit_window();
+         context.run(winit_window, |ctx| {
++            if super::flame_update::prompt(ctx) { state.schedule_exit(); }
+             load_pending_favicons(ctx, window, favicon_textures);
+ 
+             // TODO: While in fullscreen add some way to mitigate the increased phishing risk
              // when not displaying the URL bar: https://github.com/servo/servo/issues/32443
              // Show toolbar unless fullscreen is from document (web API)
              if !headed_window.is_fullscreen_from_document() {
@@ -141,13 +236,45 @@ index 84f78c9..098a22f 100644
 +                            Self::window_controls(ui, winit_window, window);
 +                            ui.add_space(6.0);
 +                        }
-+                        if Self::icon_button(ui, "⊞", "New window").clicked() {
-+                            let url = Url::parse("servo:newtab").expect("Valid new-tab URL");
++                        if Self::icon_button(ui, "\u{f2d0}", "New window").clicked() {
++                            let url = Url::parse("flame://newtab").expect("Valid new-tab URL");
 +                            window.queue_user_interface_command(UserInterfaceCommand::NewWindow(
 +                                TopLevelWebViewCreationRequest::WithUrl(url),
 +                            ));
 +                        }
 +                        Self::bookmarks_menu(ui, window);
++                        egui::containers::menu::MenuButton::from_button(Self::toolbar_button("\u{f0c9}"))
++                            .ui(ui, |ui| {
++                                Self::theme_options(ui);
++                                    let mut experimental_preferences_enabled =
++                                        state.experimental_preferences_enabled();
++                                    let prefs_toggle = ui
++                                        .checkbox(&mut experimental_preferences_enabled, "Experimental preferences")
++                                        .on_hover_text("Enable experimental prefs");
++                                    prefs_toggle.widget_info(|| {
++                                        let mut info = WidgetInfo::new(WidgetType::Button);
++                                        info.label = Some("Enable experimental preferences".into());
++                                        info.selected = Some(experimental_preferences_enabled);
++                                        info
++                                    });
++                                    if prefs_toggle.clicked() {
++                                        state.set_experimental_preferences_enabled(
++                                            experimental_preferences_enabled,
++                                        );
++                                        *location_dirty = false;
++                                        window.queue_user_interface_command(
++                                            UserInterfaceCommand::ReloadAll,
++                                        );
++                                    }
++
++
++                                for (name, address) in [("Settings", "flame://settings"), ("All bookmarks", "flame://settings/bookmarks")] {
++                                    if ui.button(name).clicked() {
++                                        window.queue_user_interface_command(UserInterfaceCommand::Go(address.into()));
++                                        ui.close();
++                                    }
++                                }
++                            }).0.on_hover_text("Quick settings");
 +                        if frameless {
 +                            Self::window_drag_area(ui, winit_window);
 +                        }
@@ -166,7 +293,7 @@ index 84f78c9..098a22f 100644
 +                                                    .map(|(_, favicon)| *favicon);
 +                                                Self::browser_tab(ui, window, webview, favicon);
 +                                            }
-+                                            if Self::icon_button(ui, "+", "New tab").clicked() {
++                                            if Self::icon_button(ui, "\u{f067}", "New tab").clicked() {
 +                                                window.queue_user_interface_command(
 +                                                    UserInterfaceCommand::NewWebView,
 +                                                );
@@ -190,30 +317,62 @@ index 84f78c9..098a22f 100644
                          |ui| {
                              let back_button =
 -                                ui.add_enabled(self.can_go_back, Gui::toolbar_button("⏴"));
-+                                ui.add_enabled(self.can_go_back, Gui::toolbar_button("←"));
++                                ui.add_enabled(self.can_go_back, Gui::toolbar_button("\u{f060}"));
                              back_button.widget_info(|| {
                                  let mut info = WidgetInfo::new(WidgetType::Button);
                                  info.label = Some("Back".into());
-@@ -441,7 +567,7 @@ impl Gui {
+@@ -441,7 +622,7 @@ impl Gui {
                              }
  
                              let forward_button =
 -                                ui.add_enabled(self.can_go_forward, Gui::toolbar_button("⏵"));
-+                                ui.add_enabled(self.can_go_forward, Gui::toolbar_button("→"));
++                                ui.add_enabled(self.can_go_forward, Gui::toolbar_button("\u{f061}"));
                              forward_button.widget_info(|| {
                                  let mut info = WidgetInfo::new(WidgetType::Button);
                                  info.label = Some("Forward".into());
-@@ -454,7 +580,7 @@ impl Gui {
+@@ -454,7 +635,7 @@ impl Gui {
  
                              match self.load_status {
                                  LoadStatus::Started | LoadStatus::HeadParsed => {
 -                                    let stop_button = ui.add(Gui::toolbar_button("X"));
-+                                    let stop_button = ui.add(Gui::toolbar_button("×"));
++                                    let stop_button = ui.add(Gui::toolbar_button("\u{f00d}"));
                                      stop_button.widget_info(|| {
                                          let mut info = WidgetInfo::new(WidgetType::Button);
                                          info.label = Some("Stop".into());
-@@ -508,10 +634,11 @@ impl Gui {
- 
+@@ -465,7 +646,7 @@ impl Gui {
+                                     }
+                                 },
+                                 LoadStatus::Complete | LoadStatus::Stopped => {
+-                                    let reload_button = ui.add(Gui::toolbar_button("↻"));
++                                    let reload_button = ui.add(Gui::toolbar_button("\u{f2f9}"));
+                                     reload_button.widget_info(|| {
+                                         let mut info = WidgetInfo::new(WidgetType::Button);
+                                         info.label = Some("Reload".into());
+@@ -485,45 +666,25 @@ impl Gui {
+                                 ui.available_size(),
+                                 egui::Layout::right_to_left(egui::Align::Center),
+                                 |ui| {
+-                                    let mut experimental_preferences_enabled =
+-                                        state.experimental_preferences_enabled();
+-                                    let prefs_toggle = ui
+-                                        .toggle_value(&mut experimental_preferences_enabled, "☢")
+-                                        .on_hover_text("Enable experimental prefs");
+-                                    prefs_toggle.widget_info(|| {
+-                                        let mut info = WidgetInfo::new(WidgetType::Button);
+-                                        info.label = Some("Enable experimental preferences".into());
+-                                        info.selected = Some(experimental_preferences_enabled);
+-                                        info
+-                                    });
+-                                    if prefs_toggle.clicked() {
+-                                        state.set_experimental_preferences_enabled(
+-                                            experimental_preferences_enabled,
+-                                        );
+-                                        *location_dirty = false;
+-                                        window.queue_user_interface_command(
+-                                            UserInterfaceCommand::ReloadAll,
+-                                        );
+-                                    }
+-
                                      let location_id = egui::Id::new("location_input");
                                      let location_field = ui.add_sized(
 -                                        ui.available_size(),
@@ -226,7 +385,23 @@ index 84f78c9..098a22f 100644
                                      );
  
                                      if location_field.changed() {
-@@ -537,7 +664,7 @@ impl Gui {
+                                         *location_dirty = true;
+                                     }
+                                     // Handle adddress bar shortcut.
+-                                    if ui.input(|i| {
++                                    if ui.input_mut(|i| {
+                                         if cfg!(target_os = "macos") {
+-                                            i.clone().consume_key(Modifiers::COMMAND, Key::L)
++                                            i.consume_key(Modifiers::COMMAND, Key::L)
+                                         } else {
+-                                            i.clone().consume_key(Modifiers::COMMAND, Key::L) ||
+-                                                i.clone().consume_key(Modifiers::ALT, Key::D)
++                                            i.consume_key(Modifiers::COMMAND, Key::L) ||
++                                                i.consume_key(Modifiers::ALT, Key::D)
+                                         }
+                                     }) {
+                                         // The focus request immediately makes gained_focus return true.
+@@ -537,7 +698,7 @@ impl Gui {
                                          // Select the whole input.
                                          state.cursor.set_char_range(Some(CCursorRange::two(
                                              CCursor::new(0),
@@ -235,7 +410,7 @@ index 84f78c9..098a22f 100644
                                          )));
                                          state.store(ui.ctx(), location_id);
                                      }
-@@ -555,53 +682,6 @@ impl Gui {
+@@ -555,54 +716,27 @@ impl Gui {
                      );
                  });
  
@@ -287,16 +462,37 @@ index 84f78c9..098a22f 100644
 -                });
 -
                  *toolbar_height = Length::new(outer.response.rect.max.y);
++                if let Some(url) = window.active_webview().and_then(|view| view.url())
++                    && matches!(url.as_str(), "flame://settings" | "flame://settings/" | "flame://settings/bookmarks") {
++                    let panel = Panel::top("settings_content").show_inside(ctx, |ui| {
++                        ui.add_space(16.0);
++                        ui.heading("Settings");
++                        Self::theme_options(ui);
++                        ui.separator();
++                        ui.heading("Bookmarks");
++                        let links: Vec<String> = dirs::data_local_dir()
++                            .and_then(|p| fs::read(p.join("Flame/bookmarks.json")).ok())
++                            .and_then(|v| serde_json::from_slice(&v).ok()).unwrap_or_default();
++                        if links.is_empty() { ui.label("No bookmarks yet"); }
++                        egui::ScrollArea::vertical().max_height(ui.available_height() * 0.7).show(ui, |ui| {
++                            for link in links {
++                                if ui.link(&link).clicked() { window.queue_user_interface_command(UserInterfaceCommand::Go(link)); }
++                            }
++                        });
++                    });
++                    *toolbar_height = Length::new(panel.response.rect.max.y);
++                }
              } else {
                  *toolbar_height = Length::default();
-@@ -714,7 +794,14 @@ impl Gui {
+             }
+@@ -714,7 +848,14 @@ impl Gui {
  
          let current_url_string = window
              .active_webview()
 -            .and_then(|webview| Some(webview.url()?.to_string()));
 +            .and_then(|webview| webview.url())
 +            .map(|url| {
-+                if url.as_str() == "servo:newtab" {
++                if url.as_str() == "flame://newtab" {
 +                    String::new()
 +                } else {
 +                    url.to_string()
@@ -306,7 +502,7 @@ index 84f78c9..098a22f 100644
              Some(location) if location != self.location => {
                  self.location = location;
 diff --git a/ports/servoshell/desktop/headed_window.rs b/ports/servoshell/desktop/headed_window.rs
-index 7572dfb..64e1887 100644
+index 7572dfb..8570af7 100644
 --- a/ports/servoshell/desktop/headed_window.rs
 +++ b/ports/servoshell/desktop/headed_window.rs
 @@ -57,7 +57,7 @@ use crate::window::{
@@ -335,10 +531,69 @@ index 7572dfb..64e1887 100644
  
          #[allow(deprecated)]
          let winit_window = event_loop
+@@ -412,9 +411,14 @@ impl HeadedWindow {
+                     window.activate_webview_by_index((index + len - 1) % len);
+                 }
+             })
++            .shortcut(CMD_OR_CONTROL | Modifiers::SHIFT, 'T', || {
++                if let Some(url) = window.last_closed_tab() {
++                    window.create_and_activate_toplevel_webview(state.clone(), TopLevelWebViewCreationRequest::WithUrl(url));
++                }
++            })
+             .shortcut(CMD_OR_CONTROL, 'T', || {
+-                let url = Url::parse("servo:newtab")
+-                    .expect("Should be able to unconditionally parse 'servo:newtab' as URL");
++                let url = Url::parse("flame://newtab")
++                    .expect("Should be able to unconditionally parse 'flame://newtab' as URL");
+                 window.create_and_activate_toplevel_webview(
+                     state.clone(),
+                     TopLevelWebViewCreationRequest::WithUrl(url),
+diff --git a/ports/servoshell/desktop/mod.rs b/ports/servoshell/desktop/mod.rs
+index 8ade383..4832ca6 100644
+--- a/ports/servoshell/desktop/mod.rs
++++ b/ports/servoshell/desktop/mod.rs
+@@ -13,6 +13,7 @@ pub(crate) mod event_loop;
+ pub(crate) mod gamepad;
+ pub mod geometry;
+ mod gui;
++mod flame_update;
+ pub(crate) mod headed_window;
+ mod headless_window;
+ mod keyutils;
+diff --git a/ports/servoshell/desktop/protocols/servo.rs b/ports/servoshell/desktop/protocols/servo.rs
+index 7fc4d01..e1477ba 100644
+--- a/ports/servoshell/desktop/protocols/servo.rs
++++ b/ports/servoshell/desktop/protocols/servo.rs
+@@ -43,6 +43,16 @@ impl ProtocolHandler for ServoProtocolHandler {
+     ) -> Pin<Box<dyn Future<Output = Response> + Send>> {
+         let url = request.current_url();
+ 
++        if url.scheme() == "flame" {
++            let path = match url.as_str() {
++                "flame://newtab" | "flame://newtab/" => "/newtab.html",
++                "flame://settings" | "flame://settings/" | "flame://settings/bookmarks" => "/flame-settings.html",
++                _ => return Box::pin(std::future::ready(Response::network_error(
++                    NetworkError::ResourceLoadError("Unknown Flame page".into()),
++                ))),
++            };
++            return ResourceProtocolHandler::response_for_path(request, done_chan, context, path);
++        }
+         match url.path() {
+             "config" => ResourceProtocolHandler::response_for_path(
+                 request,
 diff --git a/ports/servoshell/prefs.rs b/ports/servoshell/prefs.rs
-index 236106c..49bb7ef 100644
+index 236106c..48f3954 100644
 --- a/ports/servoshell/prefs.rs
 +++ b/ports/servoshell/prefs.rs
+@@ -116,7 +116,7 @@ impl Default for ServoShellPreferences {
+             clean_shutdown: false,
+             device_pixel_ratio_override: None,
+             headless: false,
+-            homepage: "https://servo.org".into(),
++            homepage: "flame://newtab".into(),
+             initial_window_size: Size2D::new(1024, 740),
+             no_native_titlebar: true,
+             screen_size_override: None,
 @@ -486,6 +486,10 @@ struct CmdArgs {
      #[bpaf(short('b'), long)]
      no_native_titlebar: bool,
@@ -350,6 +605,15 @@ index 236106c..49bb7ef 100644
      /// Path to an output image. The format of the image is determined by the extension.
      /// Supports all formats that `rust-image` does.
      #[bpaf(short('o'), argument("test.png"), long)]
+@@ -583,7 +587,7 @@ struct CmdArgs {
+     zealous_gc: bool,
+ 
+     /// The url we should load.
+-    #[bpaf(positional("URL"), fallback(String::from("https://www.servo.org")))]
++    #[bpaf(positional("URL"), fallback(String::from("flame://newtab")))]
+     url: String,
+ }
+ 
 @@ -720,7 +724,7 @@ fn parse_arguments_helper(args_without_binary: Args) -> ArgumentParsingResult {
  
      let servoshell_preferences = ServoShellPreferences {
@@ -359,6 +623,64 @@ index 236106c..49bb7ef 100644
          device_pixel_ratio_override: cmd_args.device_pixel_ratio,
          clean_shutdown: cmd_args.clean_shutdown,
          headless: cmd_args.headless,
+diff --git a/ports/servoshell/window.rs b/ports/servoshell/window.rs
+index 21209ef..b0fee09 100644
+--- a/ports/servoshell/window.rs
++++ b/ports/servoshell/window.rs
+@@ -65,6 +65,7 @@ pub(crate) struct ServoShellWindow {
+     /// to the GPU by egui.
+     pending_favicon_loads: RefCell<Vec<WebViewId>>,
+     /// Pending [`UserInterfaceCommand`] that have yet to be processed by the main loop.
++    closed_tabs: RefCell<Vec<Url>>,
+     pending_commands: RefCell<Vec<UserInterfaceCommand>>,
+ }
+ 
+@@ -82,6 +83,7 @@ impl ServoShellWindow {
+             needs_update: Default::default(),
+             needs_repaint: Default::default(),
+             pending_favicon_loads: Default::default(),
++            closed_tabs: Default::default(),
+             pending_commands: Default::default(),
+         }
+     }
+@@ -242,10 +244,17 @@ impl ServoShellWindow {
+     ///
+     /// Note: This can happen because we can trigger a close with a UI action and then get
+     /// the close notification via the [`WebViewDelegate`] later.
++    pub(crate) fn last_closed_tab(&self) -> Option<Url> {
++        self.closed_tabs.borrow_mut().pop()
++    }
++
+     pub(crate) fn close_webview(&self, webview_id: WebViewId) {
+         let mut webview_collection = self.webview_collection.borrow_mut();
+-        if webview_collection.remove(webview_id).is_none() {
+-            return;
++        let Some(view) = webview_collection.remove(webview_id) else { return };
++        if let Some(url) = view.url() {
++            let mut tabs = self.closed_tabs.borrow_mut();
++            if tabs.len() >= 32 { tabs.remove(0); }
++            tabs.push(url);
+         }
+         self.platform_window
+             .dismiss_embedder_controls_for_webview(webview_id);
+@@ -363,7 +372,7 @@ impl ServoShellWindow {
+                 },
+                 UserInterfaceCommand::NewWebView => {
+                     self.set_needs_update();
+-                    let url = Url::parse("servo:newtab").expect("Should always be able to parse");
++                    let url = Url::parse("flame://newtab").expect("Should always be able to parse");
+                     self.create_and_activate_toplevel_webview(
+                         state.clone(),
+                         TopLevelWebViewCreationRequest::WithUrl(url),
+@@ -380,7 +389,7 @@ impl ServoShellWindow {
+                     let url = match &creation_request {
+                         TopLevelWebViewCreationRequest::WithUrl(url) => url.clone(),
+                         TopLevelWebViewCreationRequest::WithCreateRequest(..) => {
+-                            Url::parse("servo:newtab").unwrap()
++                            Url::parse("flame://newtab").unwrap()
+                         },
+                     };
+                     let platform_window = create_platform_window(url);
 diff --git a/support/android/apk/servoapp/build.gradle.kts b/support/android/apk/servoapp/build.gradle.kts
 index 92faefa..d211f9b 100644
 --- a/support/android/apk/servoapp/build.gradle.kts
@@ -373,19 +695,31 @@ index 92faefa..d211f9b 100644
          targetSdk = 34
          versionCode = generatedVersionCode
 diff --git a/support/android/apk/servoapp/src/main/AndroidManifest.xml b/support/android/apk/servoapp/src/main/AndroidManifest.xml
-index 0d75b96..da8091d 100644
+index 0d75b96..038ef09 100644
 --- a/support/android/apk/servoapp/src/main/AndroidManifest.xml
 +++ b/support/android/apk/servoapp/src/main/AndroidManifest.xml
-@@ -10,7 +10,7 @@
+@@ -1,6 +1,7 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <manifest xmlns:android="http://schemas.android.com/apk/res/android" android:installLocation="auto">
+ 
++    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+     <uses-feature android:glEsVersion="0x00030000" android:required="true" />
+     <uses-feature android:name="android.hardware.bluetooth_le" android:required="true"/>
+     <uses-permission android:name="android.permission.INTERNET" />
+@@ -10,7 +11,11 @@
      <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
      <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
  
 -    <application android:label="@string/app_name" android:icon="@mipmap/servo">
 +    <application android:label="@string/app_name" android:icon="@mipmap/flame">
++        <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.updates"
++            android:exported="false" android:grantUriPermissions="true">
++            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/flame_update_paths" />
++        </provider>
          <activity android:name=".MainActivity"
              android:configChanges="density|keyboardHidden|navigation|orientation|screenSize|uiMode"
              android:exported="true"
-@@ -28,14 +28,11 @@
+@@ -28,14 +33,11 @@
                <category android:name="android.intent.category.BROWSABLE" />
                <data android:scheme="http" />
                <data android:scheme="https" />
@@ -401,7 +735,7 @@ index 0d75b96..da8091d 100644
                <data android:scheme="https" />
                <data android:mimeType="text/html"/>
 diff --git a/support/android/apk/servoapp/src/main/java/org/servo/servoshell/MainActivity.kt b/support/android/apk/servoapp/src/main/java/org/servo/servoshell/MainActivity.kt
-index 177643b..e9b3b7c 100644
+index 177643b..bb647af 100644
 --- a/support/android/apk/servoapp/src/main/java/org/servo/servoshell/MainActivity.kt
 +++ b/support/android/apk/servoapp/src/main/java/org/servo/servoshell/MainActivity.kt
 @@ -60,6 +60,11 @@ import org.servo.servoview.Servo
@@ -416,7 +750,15 @@ index 177643b..e9b3b7c 100644
      private val urlTextFieldState = TextFieldState()
      private var isRefreshing by mutableStateOf(false)
      private lateinit var historyManager: HistoryManager
-@@ -235,7 +240,7 @@ class MainActivity : ComponentActivity(), Servo.Client {
+@@ -74,6 +79,7 @@ class MainActivity : ComponentActivity(), Servo.Client {
+ 
+     override fun onCreate(savedInstanceState: Bundle?) {
+         super.onCreate(savedInstanceState)
++        FlameUpdate.check(this)
+ 
+         val sharedPreferences = PreferenceManager.getDefaultSharedPreferences(applicationContext)
+         val settings = Settings(sharedPreferences)
+@@ -235,7 +241,7 @@ class MainActivity : ComponentActivity(), Servo.Client {
                      softKeyboardVisible = softKeyboardVisible,
                      args = intent.getStringExtra("servoargs"),
                      initialUrl =
@@ -425,7 +767,7 @@ index 177643b..e9b3b7c 100644
                      logStr = intent.getStringExtra("servolog"),
                      client = this,
                      navigator = navigator,
-@@ -327,8 +332,8 @@ class MainActivity : ComponentActivity(), Servo.Client {
+@@ -327,8 +333,8 @@ class MainActivity : ComponentActivity(), Servo.Client {
      }
  
      override fun onUrlChanged(url: String) {

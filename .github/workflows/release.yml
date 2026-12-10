@@ -52,11 +52,11 @@ jobs:
           merge-multiple: true
       - working-directory: assets
         run: |
-          test "$(head -c 2 Flame-windows.exe)" = MZ
+          test "$(head -c 2 Flame.exe)" = MZ
           dpkg-deb --info Flame-ubuntu.deb
           test -s Flame-macos.dmg
           unzip -t Flame-android.apk
-          sha256sum Flame-* > SHA256SUMS
+          sha256sum Flame* > SHA256SUMS
       - if: github.event_name == 'release' || !inputs.dry_run
         env:
           GH_TOKEN: ${{ github.token }}

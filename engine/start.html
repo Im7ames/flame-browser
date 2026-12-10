@@ -18,7 +18,7 @@
     }
     @media (prefers-color-scheme: dark) {
       :root {
-        --background: #211e1c;
+        --background: #19191c;
         --text: #f4eee9;
         --muted: #cec3bc;
         --surface: #302b28;
@@ -58,7 +58,8 @@
     button:hover { background: var(--outline); }
     nav { display: flex; flex-wrap: wrap; justify-content: center; gap: .4rem 1.2rem; margin-top: 1rem; }
     nav a { display: inline-block; padding: .45rem .25rem; color: var(--muted); text-decoration: none; }
-    nav a:hover { color: var(--text); text-decoration: underline; }
+    nav a { border-radius: 1rem; padding-inline: .85rem; }
+    nav a:hover { color: var(--text); background: var(--surface); }
     :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   </style>
 </head>

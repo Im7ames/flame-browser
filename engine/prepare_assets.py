@@ -2,6 +2,7 @@
 
 import base64
 import io
+import shutil
 import sys
 from pathlib import Path
 
@@ -11,6 +12,20 @@ project = Path(__file__).resolve().parent.parent
 servo = Path(sys.argv[1])
 resources = servo / "resources"
 android = servo / "support/android/apk/servoapp/src/main"
+
+desktop = servo / "ports/servoshell/desktop"
+shutil.copyfile(project / "engine/flame_update.rs", desktop / "flame_update.rs")
+shutil.copyfile(project / "engine/assets/fa-solid-900.ttf", desktop / "fa-solid-900.ttf")
+shutil.copyfile(project / "engine/assets/LICENSE-font-awesome.txt", resources / "LICENSE-font-awesome.txt")
+(resources / "resource_protocol/flame-settings.html").write_text(
+    '<!doctype html><meta name="color-scheme" content="light dark"><title>Settings</title>', encoding="utf-8"
+)
+
+shutil.copyfile(project / "engine/FlameUpdate.kt", android / "java/org/servo/servoshell/FlameUpdate.kt")
+(android / "res/xml").mkdir(exist_ok=True)
+(android / "res/xml/flame_update_paths.xml").write_text(
+    '<paths><cache-path name="flame" path="updates/"/></paths>', encoding="utf-8"
+)
 
 with Image.open(project / "brand/logo.png") as source:
     logo = source.convert("RGBA")
