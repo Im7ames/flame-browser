@@ -94,7 +94,9 @@ jobs:
             sed -i "s/versionName = \"0.8.0\"/versionName = \"${RELEASE_VERSION#v}\"/" servoapp/build.gradle.kts
           fi
           ./gradlew ":servoapp:assembleArm64$variant"
-          cp "$(find servoapp/build/outputs/apk -name '*.apk' -print -quit)" "$GITHUB_WORKSPACE/Flame-android.apk"
+          apk=$(find servoapp/build/outputs/apk -name '*.apk' -print -quit)
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
+          cp "$apk" "$GITHUB_WORKSPACE/Flame-android.apk"
       - if: matrix.target == 'windows'
         env:
           RELEASE_VERSION: ${{ inputs.release_version || 'v0.0.0' }}

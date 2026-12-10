@@ -54,7 +54,7 @@ index 3c15aa8..2b6406e 100644
              .opts(self.opts.clone())
              .preferences(self.preferences.clone())
 diff --git a/ports/servoshell/desktop/gui.rs b/ports/servoshell/desktop/gui.rs
-index 84f78c9..834f66a 100644
+index 84f78c9..a4d1a17 100644
 --- a/ports/servoshell/desktop/gui.rs
 +++ b/ports/servoshell/desktop/gui.rs
 @@ -25,7 +25,7 @@ use dpi::PhysicalSize;
@@ -86,7 +86,32 @@ index 84f78c9..834f66a 100644
  
          context
              .egui_winit
-@@ -303,9 +313,91 @@ impl Gui {
+@@ -271,6 +281,16 @@ impl Gui {
+             .memory(|memory| memory.focused().is_some())
+     }
+ 
++    pub(crate) fn focus_address(&self) {
++        let ctx = &self.context.egui_ctx;
++        let id = egui::Id::new("location_input");
++        ctx.memory_mut(|m| m.request_focus(id));
++        if let Some(mut state) = TextEditState::load(ctx, id) {
++            state.cursor.set_char_range(Some(CCursorRange::two(CCursor::new(0), CCursor::new(self.location.chars().count()))));
++            state.store(ctx, id);
++        }
++    }
++
+     pub(crate) fn surrender_focus(&self) {
+         self.context.egui_ctx.memory_mut(|memory| {
+             if let Some(focused) = memory.focused() {
+@@ -298,14 +318,98 @@ impl Gui {
+         &self,
+         position: Point2D<f32, DeviceIndependentPixel>,
+     ) -> bool {
+-        position.y < self.toolbar_height.get()
++        position.y < self.toolbar_height.get() ||
++            self.context.egui_ctx.layer_id_at(egui::pos2(position.x, position.y))
++                .is_some_and(|layer| matches!(layer.order, Order::Middle | Order::Foreground))
+     }
  
      /// Create a frameless button with square sizing, as used in the toolbar.
      fn toolbar_button(text: &str) -> egui::Button<'_> {
@@ -181,7 +206,7 @@ index 84f78c9..834f66a 100644
      }
  
      /// Draws a browser tab, checking for clicks and queues appropriate [`UserInterfaceCommand`]s.
-@@ -323,12 +415,16 @@ impl Gui {
+@@ -323,12 +427,16 @@ impl Gui {
              _ => "New Tab".into(),
          };
  
@@ -201,7 +226,7 @@ index 84f78c9..834f66a 100644
          {
              tab_frame.content_ui.add_space(5.0);
  
-@@ -368,7 +464,7 @@ impl Gui {
+@@ -368,7 +476,7 @@ impl Gui {
  
              let close_button = tab_frame
                  .content_ui
@@ -210,7 +235,7 @@ index 84f78c9..834f66a 100644
              close_button.widget_info(|| {
                  let mut info = WidgetInfo::new(WidgetType::Button);
                  info.label = Some("Close".into());
-@@ -414,22 +510,107 @@ impl Gui {
+@@ -414,22 +522,105 @@ impl Gui {
  
          let winit_window = headed_window.winit_window();
          context.run(winit_window, |ctx| {
@@ -246,28 +271,26 @@ index 84f78c9..834f66a 100644
 +                        egui::containers::menu::MenuButton::from_button(Self::toolbar_button("\u{f0c9}"))
 +                            .ui(ui, |ui| {
 +                                Self::theme_options(ui);
-+                                    let mut experimental_preferences_enabled =
-+                                        state.experimental_preferences_enabled();
-+                                    let prefs_toggle = ui
-+                                        .checkbox(&mut experimental_preferences_enabled, "Experimental preferences")
-+                                        .on_hover_text("Enable experimental prefs");
-+                                    prefs_toggle.widget_info(|| {
-+                                        let mut info = WidgetInfo::new(WidgetType::Button);
-+                                        info.label = Some("Enable experimental preferences".into());
-+                                        info.selected = Some(experimental_preferences_enabled);
-+                                        info
-+                                    });
-+                                    if prefs_toggle.clicked() {
-+                                        state.set_experimental_preferences_enabled(
-+                                            experimental_preferences_enabled,
-+                                        );
-+                                        *location_dirty = false;
-+                                        window.queue_user_interface_command(
-+                                            UserInterfaceCommand::ReloadAll,
-+                                        );
-+                                    }
-+
-+
++                                let mut experimental_preferences_enabled =
++                                    state.experimental_preferences_enabled();
++                                let prefs_toggle = ui
++                                    .checkbox(&mut experimental_preferences_enabled, "Experimental preferences")
++                                    .on_hover_text("Enable experimental prefs");
++                                prefs_toggle.widget_info(|| {
++                                    let mut info = WidgetInfo::new(WidgetType::Button);
++                                    info.label = Some("Enable experimental preferences".into());
++                                    info.selected = Some(experimental_preferences_enabled);
++                                    info
++                                });
++                                if prefs_toggle.clicked() {
++                                    state.set_experimental_preferences_enabled(
++                                        experimental_preferences_enabled,
++                                    );
++                                    *location_dirty = false;
++                                    window.queue_user_interface_command(
++                                        UserInterfaceCommand::ReloadAll,
++                                    );
++                                }
 +                                for (name, address) in [("Settings", "flame://settings"), ("All bookmarks", "flame://settings/bookmarks")] {
 +                                    if ui.button(name).clicked() {
 +                                        window.queue_user_interface_command(UserInterfaceCommand::Go(address.into()));
@@ -321,7 +344,7 @@ index 84f78c9..834f66a 100644
                              back_button.widget_info(|| {
                                  let mut info = WidgetInfo::new(WidgetType::Button);
                                  info.label = Some("Back".into());
-@@ -441,7 +622,7 @@ impl Gui {
+@@ -441,7 +632,7 @@ impl Gui {
                              }
  
                              let forward_button =
@@ -330,7 +353,7 @@ index 84f78c9..834f66a 100644
                              forward_button.widget_info(|| {
                                  let mut info = WidgetInfo::new(WidgetType::Button);
                                  info.label = Some("Forward".into());
-@@ -454,7 +635,7 @@ impl Gui {
+@@ -454,7 +645,7 @@ impl Gui {
  
                              match self.load_status {
                                  LoadStatus::Started | LoadStatus::HeadParsed => {
@@ -339,7 +362,7 @@ index 84f78c9..834f66a 100644
                                      stop_button.widget_info(|| {
                                          let mut info = WidgetInfo::new(WidgetType::Button);
                                          info.label = Some("Stop".into());
-@@ -465,7 +646,7 @@ impl Gui {
+@@ -465,7 +656,7 @@ impl Gui {
                                      }
                                  },
                                  LoadStatus::Complete | LoadStatus::Stopped => {
@@ -348,7 +371,7 @@ index 84f78c9..834f66a 100644
                                      reload_button.widget_info(|| {
                                          let mut info = WidgetInfo::new(WidgetType::Button);
                                          info.label = Some("Reload".into());
-@@ -485,45 +666,25 @@ impl Gui {
+@@ -485,45 +676,25 @@ impl Gui {
                                  ui.available_size(),
                                  egui::Layout::right_to_left(egui::Align::Center),
                                  |ui| {
@@ -401,7 +424,7 @@ index 84f78c9..834f66a 100644
                                          }
                                      }) {
                                          // The focus request immediately makes gained_focus return true.
-@@ -537,7 +698,7 @@ impl Gui {
+@@ -537,7 +708,7 @@ impl Gui {
                                          // Select the whole input.
                                          state.cursor.set_char_range(Some(CCursorRange::two(
                                              CCursor::new(0),
@@ -410,7 +433,7 @@ index 84f78c9..834f66a 100644
                                          )));
                                          state.store(ui.ctx(), location_id);
                                      }
-@@ -555,54 +716,27 @@ impl Gui {
+@@ -555,54 +726,27 @@ impl Gui {
                      );
                  });
  
@@ -485,7 +508,7 @@ index 84f78c9..834f66a 100644
              } else {
                  *toolbar_height = Length::default();
              }
-@@ -714,7 +848,14 @@ impl Gui {
+@@ -714,7 +858,14 @@ impl Gui {
  
          let current_url_string = window
              .active_webview()
@@ -502,7 +525,7 @@ index 84f78c9..834f66a 100644
              Some(location) if location != self.location => {
                  self.location = location;
 diff --git a/ports/servoshell/desktop/headed_window.rs b/ports/servoshell/desktop/headed_window.rs
-index 7572dfb..8570af7 100644
+index 7572dfb..df70c68 100644
 --- a/ports/servoshell/desktop/headed_window.rs
 +++ b/ports/servoshell/desktop/headed_window.rs
 @@ -57,7 +57,7 @@ use crate::window::{
@@ -531,7 +554,18 @@ index 7572dfb..8570af7 100644
  
          #[allow(deprecated)]
          let winit_window = event_loop
-@@ -412,9 +411,14 @@ impl HeadedWindow {
+@@ -342,6 +341,10 @@ impl HeadedWindow {
+ 
+         let mut handled = true;
+         ShortcutMatcher::from_event(key_event.event.clone())
++            .shortcut(CMD_OR_CONTROL, 'L', || {
++                self.gui.borrow().focus_address();
++                self.winit_window.request_redraw();
++            })
+             .shortcut(CMD_OR_CONTROL, 'W', || {
+                 window.close_webview(active_webview.id());
+             })
+@@ -412,9 +415,14 @@ impl HeadedWindow {
                      window.activate_webview_by_index((index + len - 1) % len);
                  }
              })
