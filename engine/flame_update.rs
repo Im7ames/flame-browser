@@ -98,21 +98,35 @@ fn install(path: &Path) -> io::Result<()> {
 while kill -0 "$1" 2>/dev/null; do sleep 1; done
 target=${3%/Contents/MacOS/*}
 case "$target" in *.app) ;; *) exit 1;; esac
+installer=$2
 folder=$(mktemp -d "$(dirname "$target")/.flame-install.XXXXXXXX")
 mount="$folder/mount"
 mkdir "$mount"
-trap 'hdiutil detach "$mount" >/dev/null 2>&1 || true' EXIT
-hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$2"
+cleanup() {
+    hdiutil detach "$mount" >/dev/null 2>&1 || true
+    if test -d "$folder/previous.app"; then
+        if ! test -d "$target"; then mv "$folder/previous.app" "$target"; fi
+    fi
+    if test -d "$target"; then open "$target"; fi
+}
+trap cleanup EXIT
+hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$installer"
 set -- "$mount"/*.app
-test "$#" -eq 1 && test -d "$1/Contents/MacOS"
+test "$#" -eq 1
+test -d "$1/Contents/MacOS"
 ditto "$1" "$folder/new.app"
-mv "$target" "$folder/previous.app"
-if ! mv "$folder/new.app" "$target"; then mv "$folder/previous.app" "$target"; exit 1; fi
-open "$target"
 hdiutil detach "$mount"
+mv "$target" "$folder/previous.app"
+mv "$folder/new.app" "$target"
+if ! open "$target"; then
+    mv "$target" "$folder/failed.app"
+    mv "$folder/previous.app" "$target"
+    exit 1
+fi
+trap - EXIT
 rm -rf "$folder"
-rm -f "$2"
-rmdir "$(dirname "$2")""#
+rm -f "$installer"
+rmdir "$(dirname "$installer")""#
         } else {
             r#"while kill -0 "$1" 2>/dev/null; do sleep 1; done
 /usr/bin/pkexec /usr/bin/dpkg -i "$2"
