@@ -150,7 +150,6 @@
     .platforms a:hover { padding-inline: .6rem; }
     .platforms strong { font-weight: 600; font-size: 1.15rem; letter-spacing: -.01em; }
     .platforms span { color: var(--muted); font-size: .95rem; }
-    .platforms a.match strong::after { content: "your device"; margin-left: .75rem; font-size: .75rem; font-weight: 500; color: var(--accent); }
     .release-links { margin-top: 1.25rem; }
 
     /* footer */
@@ -270,25 +269,30 @@
     })();
   </script>
   <script>
-    (function () {
-      var ua = navigator.userAgent || "";
-      var platform = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "";
-      var os = null;
-      if (/android/i.test(ua)) os = "android";
-      else if (/win/i.test(platform) || /windows/i.test(ua)) os = "windows";
-      else if (/mac/i.test(platform) && !/iphone|ipad|ipod/i.test(ua)) os = "macos";
-      else if (/linux|x11|ubuntu/i.test(platform + " " + ua) && !/iphone|ipad|ipod/i.test(ua)) os = "linux";
-      if (!os) return;
+    function detectDownloadPlatform(browser) {
+      const platform = browser.userAgentData?.platform || browser.platform || '';
+      const device = `${platform} ${browser.userAgent}`;
 
-      var names = { windows: "Windows", macos: "macOS", linux: "Linux", android: "Android" };
-      var row = document.getElementById(os + "-download");
-      var button = document.getElementById("install");
-      if (row) row.classList.add("match");
-      if (row && button) {
-        button.href = row.href;
-        button.textContent = "Download for " + names[os];
-      }
-    })();
+      if (/Android/i.test(device)) return 'android';
+
+      // iPads can request the desktop macOS user agent.
+      if (/iPhone|iPad|iPod|CrOS|Chrome OS/i.test(device) ||
+          (/^Mac/i.test(platform) && browser.maxTouchPoints > 1)) return null;
+
+      if (/Windows|\bWin(?:32|64)\b/i.test(device)) return 'windows';
+      if (/macOS|Macintosh|MacIntel|MacPPC/i.test(device)) return 'macos';
+      if (/Linux/i.test(device)) return 'linux';
+      return null;
+    }
+
+    const platform = detectDownloadPlatform(navigator);
+    const download = platform && document.getElementById(`${platform}-download`);
+
+    if (download) {
+      const install = document.getElementById('install');
+      install.href = download.href;
+      install.textContent = `Install for ${download.querySelector('strong').textContent}`;
+    }
   </script>
 </body>
 </html>
