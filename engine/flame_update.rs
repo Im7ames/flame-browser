@@ -58,7 +58,8 @@ fn check(current: [u32; 3]) -> Option<Update> {
         if n == 0 { break; }
         hash.update(&buf[..n]);
     }
-    if format!("{:x}", hash.finalize()) != expected { return None; }
+    let actual: String = hash.finalize().iter().map(|byte| format!("{byte:02x}")).collect();
+    if actual != expected { return None; }
     Some(Update { tag: tag.into(), dir, error: None })
 }
 
