@@ -6,24 +6,29 @@
   <meta name="referrer" content="no-referrer">
   <title>New Tab</title>
   <style>
+    @font-face {
+      font-family: "Google Sans";
+      src: url("assets/google-sans-start.ttf") format("truetype");
+      font-display: swap;
+    }
     :root {
       color-scheme: light dark;
       --background: #fff;
-      --text: #262321;
-      --muted: #625c57;
-      --surface: #f4f1ee;
-      --outline: #d9d2cd;
-      --focus: #ab4b2d;
-      font: 16px/1.5 system-ui, sans-serif;
+      --text: #202124;
+      --muted: #5f6368;
+      --surface: #fff;
+      --outline: #dadce0;
+      --focus: #1a73e8;
+      font: 16px/1.5 "Google Sans", system-ui, sans-serif;
     }
     @media (prefers-color-scheme: dark) {
       :root {
-        --background: #19191c;
-        --text: #f4eee9;
-        --muted: #cec3bc;
-        --surface: #302b28;
-        --outline: #62554e;
-        --focus: #ffad87;
+        --background: #202124;
+        --text: #e8eaed;
+        --muted: #bdc1c6;
+        --surface: #303134;
+        --outline: #45474a;
+        --focus: #8ab4f8;
       }
     }
     * { box-sizing: border-box; }
@@ -47,7 +52,8 @@
       padding: 0 .35rem 0 .55rem;
       background: var(--surface);
       border: 1px solid var(--outline);
-      border-radius: 2rem;
+      border-radius: 999px;
+      box-shadow: 0 1px 6px rgb(32 33 36 / 14%);
     }
     form:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
     input, button { font: inherit; color: inherit; }
@@ -56,10 +62,6 @@
     input::placeholder { color: var(--muted); }
     button { width: 2.55rem; height: 2.55rem; border: 0; border-radius: 50%; background: transparent; cursor: pointer; }
     button:hover { background: var(--outline); }
-    nav { display: flex; flex-wrap: wrap; justify-content: center; gap: .4rem 1.2rem; margin-top: 1rem; }
-    nav a { display: inline-block; padding: .45rem .25rem; color: var(--muted); text-decoration: none; }
-    nav a { border-radius: 1rem; padding-inline: .85rem; }
-    nav a:hover { color: var(--text); background: var(--surface); }
     :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   </style>
 </head>
@@ -70,11 +72,6 @@
       <input type="search" name="q" aria-label="Search the web" placeholder="Search the web" required>
       <button type="submit" aria-label="Search">→</button>
     </form>
-    <nav aria-label="Shortcuts">
-      <a href="https://en.wikipedia.org/">Wikipedia</a>
-      <a href="https://github.com/">GitHub</a>
-      <a href="https://www.openstreetmap.org/">Maps</a>
-    </nav>
   </main>
   <script>
     const clock = document.getElementById("clock");

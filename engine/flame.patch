@@ -54,7 +54,7 @@ index 3c15aa8..2b6406e 100644
              .opts(self.opts.clone())
              .preferences(self.preferences.clone())
 diff --git a/ports/servoshell/desktop/gui.rs b/ports/servoshell/desktop/gui.rs
-index 84f78c9..a4d1a17 100644
+index 84f78c9..899874e 100644
 --- a/ports/servoshell/desktop/gui.rs
 +++ b/ports/servoshell/desktop/gui.rs
 @@ -25,7 +25,7 @@ use dpi::PhysicalSize;
@@ -66,13 +66,24 @@ index 84f78c9..a4d1a17 100644
      WidgetInfo, WidgetType, pos2,
  };
  #[cfg(any(
-@@ -232,8 +232,18 @@ impl Gui {
+@@ -67,6 +67,7 @@ pub struct Gui {
+     context: EguiGlow,
+     toolbar_height: Length<f32, DeviceIndependentPixel>,
+ 
++    title_press: bool,
+     location: String,
+ 
+     /// Whether the location has been edited by the user without clicking Go.
+@@ -232,8 +233,21 @@ impl Gui {
              false,
          );
  
 -        let font_definitions = configure_fonts();
 +        super::flame_update::start(context.egui_ctx.clone());
 +        let mut font_definitions = configure_fonts();
++        let family = "Google Sans".to_owned();
++        font_definitions.font_data.insert(family.clone(), Arc::new(FontData::from_static(include_bytes!("GoogleSans.ttf"))));
++        font_definitions.families.entry(FontFamily::Proportional).or_default().insert(0, family);
 +        let icons = "Flame icons".to_owned();
 +        font_definitions.font_data.insert(icons.clone(), Arc::new(FontData::from_static(include_bytes!("fa-solid-900.ttf"))));
 +        font_definitions.families.insert(FontFamily::Name(icons.clone().into()), vec![icons]);
@@ -86,7 +97,15 @@ index 84f78c9..a4d1a17 100644
  
          context
              .egui_winit
-@@ -271,6 +281,16 @@ impl Gui {
+@@ -254,6 +268,7 @@ impl Gui {
+             rendering_context,
+             context,
+             toolbar_height: Default::default(),
++            title_press: false,
+             location: initial_url.to_string(),
+             location_dirty: false,
+             load_status: LoadStatus::Complete,
+@@ -271,6 +286,16 @@ impl Gui {
              .memory(|memory| memory.focused().is_some())
      }
  
@@ -103,7 +122,7 @@ index 84f78c9..a4d1a17 100644
      pub(crate) fn surrender_focus(&self) {
          self.context.egui_ctx.memory_mut(|memory| {
              if let Some(focused) = memory.focused() {
-@@ -298,14 +318,98 @@ impl Gui {
+@@ -298,14 +323,108 @@ impl Gui {
          &self,
          position: Point2D<f32, DeviceIndependentPixel>,
      ) -> bool {
@@ -120,6 +139,8 @@ index 84f78c9..a4d1a17 100644
 -            .min_size(Vec2 { x: 20.0, y: 20.0 })
 +        egui::Button::new(egui::RichText::new(text).family(FontFamily::Name("Flame icons".into())).size(15.0))
 +            .frame(true)
++            .frame_when_inactive(false)
++            .corner_radius(255)
 +            .min_size(egui::vec2(30.0, 30.0))
 +    }
 +
@@ -163,14 +184,22 @@ index 84f78c9..a4d1a17 100644
 +        }
 +    }
 +
-+    fn window_drag_area(ui: &mut egui::Ui, native: &Window) {
-+        let (_, drag) = ui.allocate_exact_size(egui::vec2(36.0, 30.0), egui::Sense::click_and_drag());
-+        let drag = drag.on_hover_text("Move window");
-+        if drag.double_clicked() {
++    fn window_drag_area(ui: &mut egui::Ui, native: &Window, pressed_on_strip: &mut bool, height: f32) {
++        // Register behind all tab-strip widgets. Only the topmost click target owns a press.
++        let available = ui.available_rect_before_wrap();
++        let rect = egui::Rect::from_min_size(available.min, egui::vec2(available.width(), height));
++        let background = ui.interact(rect, ui.id().with("titlebar"), egui::Sense::click());
++        let (pressed, down, dragging) = ui.input(|i| (
++            i.pointer.primary_pressed(), i.pointer.primary_down(), i.pointer.is_decidedly_dragging(),
++        ));
++        if pressed { *pressed_on_strip = background.is_pointer_button_down_on(); }
++        if background.double_clicked() {
 +            native.set_maximized(!native.is_maximized());
-+        } else if drag.drag_started() {
++        } else if down && dragging && *pressed_on_strip {
++            *pressed_on_strip = false;
 +            let _ = native.drag_window();
 +        }
++        if !down { *pressed_on_strip = false; }
 +    }
 +
 +    fn bookmarks_menu(ui: &mut egui::Ui, window: &ServoShellWindow) {
@@ -206,7 +235,7 @@ index 84f78c9..a4d1a17 100644
      }
  
      /// Draws a browser tab, checking for clicks and queues appropriate [`UserInterfaceCommand`]s.
-@@ -323,12 +427,16 @@ impl Gui {
+@@ -323,12 +442,16 @@ impl Gui {
              _ => "New Tab".into(),
          };
  
@@ -214,9 +243,9 @@ index 84f78c9..a4d1a17 100644
 -        let active_bg_color = ui.visuals().widgets.active.weak_bg_fill;
 +        let inactive_bg_color = egui::Color32::TRANSPARENT;
 +        let active_bg_color = if ui.visuals().dark_mode {
-+            egui::Color32::from_rgb(90, 59, 45)
++            egui::Color32::from_rgb(43, 45, 49)
 +        } else {
-+            egui::Color32::from_rgb(255, 247, 239)
++            egui::Color32::WHITE
 +        };
          let active = window.active_webview().map(|webview| webview.id()) == Some(webview.id());
  
@@ -226,7 +255,7 @@ index 84f78c9..a4d1a17 100644
          {
              tab_frame.content_ui.add_space(5.0);
  
-@@ -368,7 +476,7 @@ impl Gui {
+@@ -368,7 +491,7 @@ impl Gui {
  
              let close_button = tab_frame
                  .content_ui
@@ -235,7 +264,7 @@ index 84f78c9..a4d1a17 100644
              close_button.widget_info(|| {
                  let mut info = WidgetInfo::new(WidgetType::Button);
                  info.label = Some("Close".into());
-@@ -414,22 +522,105 @@ impl Gui {
+@@ -414,22 +537,109 @@ impl Gui {
  
          let winit_window = headed_window.winit_window();
          context.run(winit_window, |ctx| {
@@ -246,14 +275,24 @@ index 84f78c9..a4d1a17 100644
              // when not displaying the URL bar: https://github.com/servo/servo/issues/32443
              // Show toolbar unless fullscreen is from document (web API)
              if !headed_window.is_fullscreen_from_document() {
+-                let frame = egui::Frame::default()
+-                    .fill(ctx.style().visuals.window_fill)
+-                    .inner_margin(4.0);
+-                Panel::top("toolbar").frame(frame).show_inside(ctx, |ui| {
 +                let dark = ctx.style().visuals.dark_mode;
++                let surface = if dark { egui::Color32::from_rgb(43, 45, 49) } else { egui::Color32::WHITE };
++                let field_fill = if dark { egui::Color32::from_rgb(55, 58, 64) } else { egui::Color32::from_rgb(240, 243, 249) };
 +                let strip_fill = if dark {
-+                    egui::Color32::from_rgb(38, 28, 23)
++                    egui::Color32::from_rgb(31, 33, 37)
 +                } else {
-+                    egui::Color32::from_rgb(240, 226, 214)
++                    egui::Color32::from_rgb(225, 231, 241)
 +                };
 +                let strip = egui::Frame::NONE.fill(strip_fill).inner_margin(6.0);
-+                Panel::top("tabs").frame(strip).show_inside(ctx, |ui| {
++                let strip_height = 44.0;
++                if !winit_window.is_decorated() {
++                    Self::window_drag_area(ctx, winit_window, &mut self.title_press, strip_height);
++                }
++                Panel::top("tabs").exact_size(strip_height).show_separator_line(false).frame(strip).show_inside(ctx, |ui| {
 +                    ui.spacing_mut().item_spacing.x = 4.0;
 +                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
 +                        let frameless = !winit_window.is_decorated();
@@ -298,12 +337,10 @@ index 84f78c9..a4d1a17 100644
 +                                    }
 +                                }
 +                            }).0.on_hover_text("Quick settings");
-+                        if frameless {
-+                            Self::window_drag_area(ui, winit_window);
-+                        }
 +
 +                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
 +                            egui::ScrollArea::horizontal()
++                                .scroll_source(egui::scroll_area::ScrollSource::MOUSE_WHEEL)
 +                                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
 +                                .show(ui, |ui| {
 +                                    ui.allocate_ui_with_layout(
@@ -328,10 +365,8 @@ index 84f78c9..a4d1a17 100644
 +                    });
 +                });
 +
-                 let frame = egui::Frame::default()
-                     .fill(ctx.style().visuals.window_fill)
--                    .inner_margin(4.0);
--                Panel::top("toolbar").frame(frame).show_inside(ctx, |ui| {
++                let frame = egui::Frame::NONE
++                    .fill(surface)
 +                    .inner_margin(6.0);
 +                let outer = Panel::top("toolbar").frame(frame).show_inside(ctx, |ui| {
                      ui.allocate_ui_with_layout(
@@ -344,7 +379,7 @@ index 84f78c9..a4d1a17 100644
                              back_button.widget_info(|| {
                                  let mut info = WidgetInfo::new(WidgetType::Button);
                                  info.label = Some("Back".into());
-@@ -441,7 +632,7 @@ impl Gui {
+@@ -441,7 +651,7 @@ impl Gui {
                              }
  
                              let forward_button =
@@ -353,7 +388,7 @@ index 84f78c9..a4d1a17 100644
                              forward_button.widget_info(|| {
                                  let mut info = WidgetInfo::new(WidgetType::Button);
                                  info.label = Some("Forward".into());
-@@ -454,7 +645,7 @@ impl Gui {
+@@ -454,7 +664,7 @@ impl Gui {
  
                              match self.load_status {
                                  LoadStatus::Started | LoadStatus::HeadParsed => {
@@ -362,7 +397,7 @@ index 84f78c9..a4d1a17 100644
                                      stop_button.widget_info(|| {
                                          let mut info = WidgetInfo::new(WidgetType::Button);
                                          info.label = Some("Stop".into());
-@@ -465,7 +656,7 @@ impl Gui {
+@@ -465,7 +675,7 @@ impl Gui {
                                      }
                                  },
                                  LoadStatus::Complete | LoadStatus::Stopped => {
@@ -371,7 +406,7 @@ index 84f78c9..a4d1a17 100644
                                      reload_button.widget_info(|| {
                                          let mut info = WidgetInfo::new(WidgetType::Button);
                                          info.label = Some("Reload".into());
-@@ -485,45 +676,25 @@ impl Gui {
+@@ -485,45 +695,27 @@ impl Gui {
                                  ui.available_size(),
                                  egui::Layout::right_to_left(egui::Align::Center),
                                  |ui| {
@@ -399,9 +434,11 @@ index 84f78c9..a4d1a17 100644
                                      let location_id = egui::Id::new("location_input");
                                      let location_field = ui.add_sized(
 -                                        ui.available_size(),
-+                                        [ui.available_width(), 30.0],
++                                        [ui.available_width(), 34.0],
                                          egui::TextEdit::singleline(location)
-+                                            .margin(egui::Margin::symmetric(10, 6))
++                                            .frame(egui::Frame::NONE.fill(field_fill).corner_radius(255)
++                                                .stroke(if ui.memory(|m| m.has_focus(location_id)) { ui.visuals().selection.stroke } else { egui::Stroke::NONE }))
++                                            .margin(egui::Margin::symmetric(14, 6))
                                              .id(location_id)
 -                                            .hint_text("Search or enter address"),
 +                                            .hint_text("Search or enter an address"),
@@ -424,7 +461,7 @@ index 84f78c9..a4d1a17 100644
                                          }
                                      }) {
                                          // The focus request immediately makes gained_focus return true.
-@@ -537,7 +708,7 @@ impl Gui {
+@@ -537,7 +729,7 @@ impl Gui {
                                          // Select the whole input.
                                          state.cursor.set_char_range(Some(CCursorRange::two(
                                              CCursor::new(0),
@@ -433,7 +470,7 @@ index 84f78c9..a4d1a17 100644
                                          )));
                                          state.store(ui.ctx(), location_id);
                                      }
-@@ -555,54 +726,27 @@ impl Gui {
+@@ -555,54 +747,27 @@ impl Gui {
                      );
                  });
  
@@ -508,7 +545,7 @@ index 84f78c9..a4d1a17 100644
              } else {
                  *toolbar_height = Length::default();
              }
-@@ -714,7 +858,14 @@ impl Gui {
+@@ -714,7 +879,14 @@ impl Gui {
  
          let current_url_string = window
              .active_webview()
@@ -768,11 +805,40 @@ index 0d75b96..038ef09 100644
                <data android:scheme="http" />
                <data android:scheme="https" />
                <data android:mimeType="text/html"/>
+diff --git a/support/android/apk/servoapp/src/main/java/org/servo/servoshell/HistoryActivity.kt b/support/android/apk/servoapp/src/main/java/org/servo/servoshell/HistoryActivity.kt
+index 28ce626..728298f 100644
+--- a/support/android/apk/servoapp/src/main/java/org/servo/servoshell/HistoryActivity.kt
++++ b/support/android/apk/servoapp/src/main/java/org/servo/servoshell/HistoryActivity.kt
+@@ -8,7 +8,6 @@ package org.servo.servoshell
+ import android.content.Intent
+ import android.os.Bundle
+ import androidx.activity.ComponentActivity
+-import androidx.activity.compose.setContent
+ import androidx.compose.foundation.clickable
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.Column
+@@ -45,7 +44,7 @@ class HistoryActivity : ComponentActivity() {
+ 
+         val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
+         val historyManager = HistoryManager(this)
+-        setContent {
++        setFlameContent {
+             var historyEntries by remember { mutableStateOf(historyManager.history) }
+ 
+             Scaffold(
 diff --git a/support/android/apk/servoapp/src/main/java/org/servo/servoshell/MainActivity.kt b/support/android/apk/servoapp/src/main/java/org/servo/servoshell/MainActivity.kt
-index 177643b..bb647af 100644
+index 177643b..1caee0f 100644
 --- a/support/android/apk/servoapp/src/main/java/org/servo/servoshell/MainActivity.kt
 +++ b/support/android/apk/servoapp/src/main/java/org/servo/servoshell/MainActivity.kt
-@@ -60,6 +60,11 @@ import org.servo.servoview.Servo
+@@ -12,7 +12,6 @@ import android.system.ErrnoException
+ import android.system.Os
+ import android.util.Log
+ import androidx.activity.ComponentActivity
+-import androidx.activity.compose.setContent
+ import androidx.activity.result.ActivityResultLauncher
+ import androidx.activity.result.component1
+ import androidx.activity.result.component2
+@@ -60,6 +59,11 @@ import org.servo.servoview.Servo
  import org.servo.servoview.ServoNavigator
  
  class MainActivity : ComponentActivity(), Servo.Client {
@@ -784,7 +850,7 @@ index 177643b..bb647af 100644
      private val urlTextFieldState = TextFieldState()
      private var isRefreshing by mutableStateOf(false)
      private lateinit var historyManager: HistoryManager
-@@ -74,6 +79,7 @@ class MainActivity : ComponentActivity(), Servo.Client {
+@@ -74,6 +78,7 @@ class MainActivity : ComponentActivity(), Servo.Client {
  
      override fun onCreate(savedInstanceState: Bundle?) {
          super.onCreate(savedInstanceState)
@@ -792,7 +858,16 @@ index 177643b..bb647af 100644
  
          val sharedPreferences = PreferenceManager.getDefaultSharedPreferences(applicationContext)
          val settings = Settings(sharedPreferences)
-@@ -235,7 +241,7 @@ class MainActivity : ComponentActivity(), Servo.Client {
+@@ -94,7 +99,7 @@ class MainActivity : ComponentActivity(), Servo.Client {
+                 }
+             }
+ 
+-        setContent {
++        setFlameContent {
+             LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+                 val settings = Settings(sharedPreferences)
+                 experimentalModeEnabled = settings.experimental
+@@ -235,7 +240,7 @@ class MainActivity : ComponentActivity(), Servo.Client {
                      softKeyboardVisible = softKeyboardVisible,
                      args = intent.getStringExtra("servoargs"),
                      initialUrl =
@@ -801,7 +876,7 @@ index 177643b..bb647af 100644
                      logStr = intent.getStringExtra("servolog"),
                      client = this,
                      navigator = navigator,
-@@ -327,8 +333,8 @@ class MainActivity : ComponentActivity(), Servo.Client {
+@@ -327,8 +332,8 @@ class MainActivity : ComponentActivity(), Servo.Client {
      }
  
      override fun onUrlChanged(url: String) {
@@ -812,6 +887,35 @@ index 177643b..bb647af 100644
      }
  
      companion object {
+@@ -346,6 +351,7 @@ private fun Omnibox(
+     val searchBarState = rememberSearchBarState()
+ 
+     SearchBar(
++        shape = androidx.compose.foundation.shape.CircleShape,
+         state = searchBarState,
+         inputField = {
+             val coroutineScope = rememberCoroutineScope()
+diff --git a/support/android/apk/servoapp/src/main/java/org/servo/servoshell/SettingsActivity.kt b/support/android/apk/servoapp/src/main/java/org/servo/servoshell/SettingsActivity.kt
+index c800998..e89711c 100644
+--- a/support/android/apk/servoapp/src/main/java/org/servo/servoshell/SettingsActivity.kt
++++ b/support/android/apk/servoapp/src/main/java/org/servo/servoshell/SettingsActivity.kt
+@@ -8,7 +8,6 @@ package org.servo.servoshell
+ import android.content.SharedPreferences
+ import android.os.Bundle
+ import androidx.activity.ComponentActivity
+-import androidx.activity.compose.setContent
+ import androidx.compose.foundation.layout.Column
+ import androidx.compose.foundation.layout.padding
+ import androidx.compose.material3.ExperimentalMaterial3Api
+@@ -35,7 +34,7 @@ class SettingsActivity : ComponentActivity() {
+         super.onCreate(savedInstanceState)
+ 
+         val preferences = PreferenceManager.getDefaultSharedPreferences(this)
+-        setContent {
++        setFlameContent {
+             Scaffold(
+                 topBar = {
+                     @OptIn(ExperimentalMaterial3Api::class)
 diff --git a/support/android/apk/servoapp/src/main/res/values/strings.xml b/support/android/apk/servoapp/src/main/res/values/strings.xml
 index b1a843d..d624da3 100644
 --- a/support/android/apk/servoapp/src/main/res/values/strings.xml
@@ -823,3 +927,17 @@ index b1a843d..d624da3 100644
    <string name="back">Back</string>
    <string name="history_back">Back</string>
    <string name="history_forward">Forward</string>
+diff --git a/support/android/apk/servoapp/src/main/res/values/styles.xml b/support/android/apk/servoapp/src/main/res/values/styles.xml
+index 52d6e1d..50162d1 100644
+--- a/support/android/apk/servoapp/src/main/res/values/styles.xml
++++ b/support/android/apk/servoapp/src/main/res/values/styles.xml
+@@ -2,7 +2,8 @@
+ 
+     <!-- Base application theme. -->
+     <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar">
+-        <item name="android:statusBarColor">#212121</item>
++        <item name="android:fontFamily">@font/google_sans</item>
++        <item name="android:statusBarColor">#202124</item>
+     </style>
+ 
+ </resources>
